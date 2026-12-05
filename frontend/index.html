@@ -24,7 +24,10 @@
 
     <!-- Google Search Console Verification Tag (Step 3 mein yahan paste karna hai) -->
     <!-- <meta name="google-site-verification" content="PASTE_YOUR_CODE_HERE" /> -->
-
+<link rel="apple-touch-icon" href="/icon-192.png" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="AD" />
     <!-- Open Graph / WhatsApp / LinkedIn Preview -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://adtech-corp2-0.onrender.com/" />
@@ -74,6 +77,14 @@
   </head>
   <body>
     <div id="root"></div>
+    
     <script type="module" src="/src/main.jsx"></script>
+    <script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+</script>
   </body>
 </html>
