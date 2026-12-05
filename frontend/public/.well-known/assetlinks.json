@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.adtechcorp.app",
+        "sha256_cert_fingerprints": ["AC:2A:FA:05:DC:88:91:F2:B8:D9:7C:89:E2:31:1F:AC:F6:7B:98:2B:29:6A:B7:1F:35:1D:AB:FF:AD:37:FA:31"]
+      }
+    }]

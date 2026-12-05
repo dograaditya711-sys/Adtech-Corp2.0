@@ -28,12 +28,18 @@ app.use('/api/editor', editorRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/downloader', downloaderRoutes);
 
-// Production mein built React frontend serve karein (same URL, zero CORS)
+// Production mein built React frontend aur .well-known/assetlinks.json serve karein
 const clientDist = path.join(__dirname, '..', 'frontend', 'dist');
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+  app.use(express.static(clientDist, { dotfiles: 'allow' }));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/downloads')) return next();
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/downloads') ||
+      req.path.startsWith('/.well-known')
+    ) {
+      return next();
+    }
     res.sendFile(path.join(clientDist, 'index.html'));
   });
 }
