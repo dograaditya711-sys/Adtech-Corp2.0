@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://adtech-corp2-0.onrender.com/sitemap.xml
