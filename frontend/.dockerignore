@@ -1,0 +1,14 @@
+node_modules
+frontend/node_modules
+backend/node_modules
+frontend/dist
+backend/bin
+backend/downloads
+backend/tmp_dl
+backend/uploads
+backend/*.db
+backend/*.sqlite
+.git
+.env
+backend/.env
+frontend/.env

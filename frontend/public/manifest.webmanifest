@@ -1,0 +1,8 @@
+{
+  "name": "FreePDF Studio",
+  "short_name": "FreePDF",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090d",
+  "theme_color": "#E5322D"
+}
