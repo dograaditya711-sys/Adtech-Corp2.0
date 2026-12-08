@@ -142,25 +142,16 @@ async function sendOtpViaBrevo(toEmail, toName, otp, backendBaseUrl) {
                 </p>
 
                 <!-- OTP Box + Copy Code Button Directly Below -->
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-                  <tr>
-                    <td align="center" style="padding: 24px 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
-                      <div style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: pointer;">
-                        ${otp}
-                      </div>
-
-                      <div style="margin-top: 18px;">
-                        <a href="${copyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 26px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 8px; letter-spacing: 0.3px;">
-                          Copy Code
-                        </a>
-                      </div>
-
-                      <p style="margin: 12px 0 0; font-size: 11px; color: #9ca3af;">
-                        Double-click the code above to copy manually, or click Copy Code.
-                      </p>
-                    </td>
-                  </tr>
-                </table>
+               <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+  <tr>
+    <td align="center" style="padding: 24px 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
+      <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #ffffff; padding-left: 8px; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: pointer;">${otp}</span>
+      <p style="margin: 12px 0 0; font-size: 11px; color: #9ca3af;">
+        Double-click or tap the code above to select and copy
+      </p>
+    </td>
+  </tr>
+</table>
 
                 <p style="margin: 22px 0 8px; font-size: 13px; line-height: 1.6; color: #9ca3af;">
                   This verification code will expire in <strong style="color: #ffffff;">5 minutes</strong>. For your security, please do not share this code with anyone.
