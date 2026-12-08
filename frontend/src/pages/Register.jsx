@@ -13,6 +13,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Lock,
+  Copy,
+  Check,
 } from 'lucide-react';
 import Logo from '../components/Logo';
 import api from '../lib/api';
@@ -52,10 +54,23 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [otp, setOtp] = useState('');
+  const [copied, setCopied] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  // Auto-fill email and OTP when opened from the email "Copy & Verify Code" button
+  useEffect(() => {
+    const qEmail = params.get('email');
+    const qOtp = (params.get('otp') || '').replace(/\D/g, '').slice(0, 6);
+    if (qEmail && qOtp.length === 6) {
+      setEmail(qEmail);
+      setOtp(qOtp);
+      setStep('otp');
+      setInfo('Verification code auto-filled from your email. Click below to verify.');
+    }
+  }, [params]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -75,6 +90,18 @@ export default function Register() {
       welcomeMsg || `Signed in as ${userObj.name}. All studio tools are now unlocked.`
     );
     navigate(nextPath, { replace: true });
+  };
+
+  const handleCopyOtp = async () => {
+    if (!otp) return;
+    try {
+      await navigator.clipboard.writeText(otp);
+      setCopied(true);
+      showToast('success', 'Code Copied', 'Verification code copied to clipboard.');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showToast('error', 'Copy Failed', 'Please select and copy the code manually.');
+    }
   };
 
   // Step 1: Validate email and send 6-digit verification code via Brevo
@@ -295,6 +322,17 @@ export default function Register() {
                   className="mt-1.5 w-full text-center tracking-[0.5em] text-xl font-mono font-bold py-3 rounded-xl bg-white/[0.06] border border-white/15 focus:border-ilred text-white focus:outline-none focus:bg-white/[0.09] transition-colors"
                 />
               </label>
+
+              {otp.length === 6 && (
+                <button
+                  type="button"
+                  onClick={handleCopyOtp}
+                  className="w-full py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-gray-200 flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                  <span>{copied ? 'Copied to Clipboard' : 'Copy Verification Code'}</span>
+                </button>
+              )}
 
               <button
                 type="submit"

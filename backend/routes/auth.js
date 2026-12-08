@@ -105,6 +105,8 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
   const senderEmail = await getBrevoSenderEmail();
   const safeName = escapeHtml(toName || 'Valued User');
   const year = new Date().getFullYear();
+  const frontendUrl = (process.env.FRONTEND_URL || 'https://adtech-corp2-0.vercel.app').replace(/\/+$/, '');
+  const verifyUrl = `${frontendUrl}/register?email=${encodeURIComponent(toEmail)}&otp=${encodeURIComponent(otp)}`;
 
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
@@ -136,16 +138,29 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
                 <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #d1d5db;">
                   Hello <strong style="color: #ffffff;">${safeName}</strong>,
                 </p>
-                <p style="margin: 0 0 24px; font-size: 14px; line-height: 1.6; color: #d1d5db;">
+                <p style="margin: 0 0 22px; font-size: 14px; line-height: 1.6; color: #d1d5db;">
                   Thank you for registering with <strong>Adtech Corp</strong>. Please enter the following One-Time Password (OTP) to verify your email address and complete your account setup:
                 </p>
 
+                <!-- 1-Click Selectable OTP Box -->
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                   <tr>
                     <td align="center" style="padding: 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
-                      <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px;">
-                        ${otp}
-                      </span>
+                      <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: pointer;">${otp}</span>
+                      <p style="margin: 10px 0 0; font-size: 11px; color: #9ca3af;">
+                        Click or tap the code above to select and copy
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Direct Action Button (Opens Website with OTP Pre-filled + Copy Option) -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top: 18px;">
+                  <tr>
+                    <td align="center">
+                      <a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 12px 26px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; border-radius: 10px; letter-spacing: 0.2px;">
+                        Copy &amp; Verify Code
+                      </a>
                     </td>
                   </tr>
                 </table>
