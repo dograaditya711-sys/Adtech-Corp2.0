@@ -97,7 +97,7 @@ async function getBrevoSenderEmail() {
 }
 
 // 3. Send professional corporate OTP email via Brevo API
-async function sendOtpViaBrevo(toEmail, toName, otp) {
+async function sendOtpViaBrevo(toEmail, toName, otp, backendBaseUrl) {
   if (!process.env.BREVO_API_KEY) {
     throw new Error('BREVO_API_KEY is not configured in the server environment.');
   }
@@ -105,8 +105,7 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
   const senderEmail = await getBrevoSenderEmail();
   const safeName = escapeHtml(toName || 'Valued User');
   const year = new Date().getFullYear();
-  const frontendUrl = (process.env.FRONTEND_URL || 'https://adtech-corp2-0.vercel.app').replace(/\/+$/, '');
-  const verifyUrl = `${frontendUrl}/register?email=${encodeURIComponent(toEmail)}&otp=${encodeURIComponent(otp)}`;
+  const copyUrl = `${backendBaseUrl}/api/auth/copy-otp?code=${encodeURIComponent(otp)}`;
 
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
@@ -142,7 +141,7 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
                   Thank you for registering with <strong>Adtech Corp</strong>. Please enter the following One-Time Password (OTP) to verify your email address and complete your account setup:
                 </p>
 
-                <!-- OTP Box + Copy Code Button Directly Below OTP -->
+                <!-- OTP Box + Copy Code Button Directly Below -->
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                   <tr>
                     <td align="center" style="padding: 24px 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
@@ -151,13 +150,13 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
                       </div>
 
                       <div style="margin-top: 18px;">
-                        <a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 24px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 8px; letter-spacing: 0.3px;">
-                          Copy &amp; Verify Code
+                        <a href="${copyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 26px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 8px; letter-spacing: 0.3px;">
+                          Copy Code
                         </a>
                       </div>
 
                       <p style="margin: 12px 0 0; font-size: 11px; color: #9ca3af;">
-                        Tap the code above to select manually, or click the button to auto-fill.
+                        Double-click the code above to copy manually, or click Copy Code.
                       </p>
                     </td>
                   </tr>
@@ -242,7 +241,10 @@ router.post('/send-otp', async (req, res) => {
       userData: { name, email: mail, passwordHash },
     });
 
-    await sendOtpViaBrevo(mail, name, otp);
+    const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const backendBaseUrl = (process.env.BACKEND_URL || `${proto}://${req.get('host')}`).replace(/\/+$/, '');
+    await sendOtpViaBrevo(mail, name, otp, backendBaseUrl);
+
     res.json({ ok: true, message: 'A 6-digit verification code has been sent to your email address.' });
   } catch (err) {
     console.error('Send OTP Error:', err);
@@ -350,6 +352,65 @@ router.post('/google', async (req, res) => {
     console.error('Google OAuth Error:', err);
     res.status(401).json({ error: 'Google authentication failed. Please try again.' });
   }
+});
+
+// Lightweight Copy OTP Helper Page (does not redirect to /register)
+router.get('/copy-otp', (req, res) => {
+  const code = String(req.query.code || '').replace(/\D/g, '').slice(0, 6);
+  if (code.length !== 6) {
+    return res.status(400).send('Invalid verification code.');
+  }
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Copy Verification Code - Adtech Corp</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0a0b10; color: #fff; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 16px; }
+      .card { width: 100%; max-width: 380px; background: #12131a; border: 1px solid #262730; border-radius: 18px; padding: 28px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.6); }
+      .tag { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: #e5322d; text-transform: uppercase; margin: 0 0 10px; }
+      .code { font-family: 'Courier New', monospace; font-size: 36px; font-weight: 800; letter-spacing: 10px; padding: 16px 12px 16px 22px; background: #181a24; border: 1px solid #2e303d; border-radius: 12px; margin: 16px 0; user-select: all; }
+      button { width: 100%; padding: 12px 20px; border: none; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; background: #e5322d; color: #fff; transition: background 0.2s; }
+      button.done { background: #10b981; color: #052e16; }
+      p.hint { font-size: 12px; color: #9ca3af; margin: 14px 0 0; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <p class="tag">Adtech Corp OTP</p>
+      <div class="code" id="otp">${code}</div>
+      <button id="btn" onclick="copyOtp()">Copy Code</button>
+      <p class="hint" id="msg">Click Copy Code, then return to your Register tab and paste it.</p>
+    </div>
+    <script>
+      const code = "${code}";
+      const btn = document.getElementById('btn');
+      const msg = document.getElementById('msg');
+      async function copyOtp() {
+        try {
+          await navigator.clipboard.writeText(code);
+          btn.textContent = 'Copied!';
+          btn.className = 'done';
+          msg.textContent = 'Code copied! Switch back to your Register tab and paste it.';
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(document.getElementById('otp'));
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand('copy');
+          btn.textContent = 'Copied!';
+          btn.className = 'done';
+          msg.textContent = 'Code copied! Switch back to your Register tab and paste it.';
+        }
+      }
+      copyOtp();
+    </script>
+  </body>
+  </html>`);
 });
 
 module.exports = router;
