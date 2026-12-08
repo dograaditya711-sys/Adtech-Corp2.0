@@ -77,7 +77,7 @@ export default function Login() {
       const msg =
         err.response?.data?.error ||
         err.response?.data?.message ||
-        'Invalid email or password';
+        'Invalid email address or password.';
       setError(msg);
       showToast('error', 'Login Failed', msg);
     } finally {
@@ -97,7 +97,7 @@ export default function Login() {
       const msg =
         err.response?.data?.error ||
         err.response?.data?.message ||
-        'Google sign-in fail ho gaya.';
+        'Google sign-in failed. Please try again.';
       setError(msg);
       showToast('error', 'Google Login Failed', msg);
     } finally {
@@ -221,7 +221,7 @@ export default function Login() {
               <div className="flex justify-center">
                 <GoogleLogin
                   onSuccess={handleGoogleSuccess}
-                  onError={() => setError('Google login cancelled ya fail ho gaya.')}
+                  onError={() => setError('Google sign-in was cancelled or failed. Please try again.')}
                   theme="filled_black"
                   shape="pill"
                   size="large"

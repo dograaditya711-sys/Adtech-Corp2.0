@@ -16,7 +16,7 @@ const sign = (u) =>
     { expiresIn: '7d' }
   );
 
-// Temporary OTP memory store: email -> { otp, expiresAt, lastSentAt, attempts, userData }
+// Temporary in-memory OTP store: email -> { otp, expiresAt, lastSentAt, attempts, userData }
 const otpStore = new Map();
 let cachedBrevoSender = null;
 
@@ -31,7 +31,15 @@ const BLOCKED_DOMAINS = [
   'example.com', 'test.com',
 ];
 
-// 1. Real Email Validation (Format + Fake/Admin Block + DNS MX Record Check)
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// 1. Real Email Validation (Format + Reserved/Disposable Block + DNS MX Lookup)
 async function isValidRealEmail(email) {
   const regex = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
   if (!regex.test(email)) {
@@ -40,24 +48,24 @@ async function isValidRealEmail(email) {
 
   const [prefix, domain] = email.split('@');
   if (BLOCKED_PREFIXES.includes(prefix)) {
-    return { valid: false, reason: `"${email}" jaisa reserved/fake email allowed nahi hai.` };
+    return { valid: false, reason: 'This email address is reserved and cannot be used for registration.' };
   }
   if (BLOCKED_DOMAINS.includes(domain)) {
-    return { valid: false, reason: 'Temporary ya fake email allowed nahi hai. Asli Gmail use karein.' };
+    return { valid: false, reason: 'Disposable or temporary email addresses are not permitted.' };
   }
 
   try {
     const mxRecords = await dns.resolveMx(domain);
     if (!mxRecords || mxRecords.length === 0) {
-      return { valid: false, reason: 'Ye email domain exist nahi karta.' };
+      return { valid: false, reason: 'The email domain does not appear to accept mail.' };
     }
     return { valid: true };
   } catch {
-    return { valid: false, reason: 'Ye email domain exist nahi karta.' };
+    return { valid: false, reason: 'Unable to verify email domain. Please check for typos.' };
   }
 }
 
-// 2. Sirf BREVO_API_KEY se verified sender auto-fetch karega
+// 2. Auto-fetch verified sender email using BREVO_API_KEY
 async function getBrevoSenderEmail() {
   if (cachedBrevoSender) return cachedBrevoSender;
 
@@ -85,16 +93,18 @@ async function getBrevoSenderEmail() {
     }
   }
 
-  throw new Error('Brevo account mein koi active sender email nahi mila.');
+  throw new Error('No active verified sender email found on the Brevo account.');
 }
 
-// 3. Brevo API se 6-digit OTP email bhejna
+// 3. Send professional corporate OTP email via Brevo API
 async function sendOtpViaBrevo(toEmail, toName, otp) {
   if (!process.env.BREVO_API_KEY) {
-    throw new Error('BREVO_API_KEY server environment mein set nahi hai.');
+    throw new Error('BREVO_API_KEY is not configured in the server environment.');
   }
 
   const senderEmail = await getBrevoSenderEmail();
+  const safeName = escapeHtml(toName || 'Valued User');
+  const year = new Date().getFullYear();
 
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
@@ -106,21 +116,59 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
     body: JSON.stringify({
       sender: { name: 'Adtech Corp', email: senderEmail },
       to: [{ email: toEmail, name: toName || 'User' }],
-      subject: `${otp} - Adtech Corp Email Verification OTP`,
+      subject: `${otp} is your Adtech Corp verification code`,
       htmlContent: `
-        <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; padding: 28px; background: #0d0e13; color: #ffffff; border-radius: 16px; border: 1px solid #262626;">
-          <h2 style="color: #e5322d; margin: 0 0 12px;">Adtech Corp</h2>
-          <p style="color: #e5e7eb; font-size: 14px;">Namaste <strong>${toName || 'User'}</strong>,</p>
-          <p style="color: #d1d5db; font-size: 14px;">Apna account verify aur register karne ke liye ye 6-digit OTP daalein:</p>
-          <div style="margin: 22px 0; text-align: center;">
-            <span style="display: inline-block; font-size: 30px; font-weight: 800; letter-spacing: 8px; background: #18181b; color: #ffffff; padding: 14px 26px; border-radius: 10px; border: 1px solid #e5322d;">
-              ${otp}
-            </span>
-          </div>
-          <p style="color: #9ca3af; font-size: 12px; margin-bottom: 0;">
-            Ye OTP sirf <strong>5 minute</strong> tak valid hai. Agar aapne register nahi kiya hai to is email ko ignore karein.
-          </p>
-        </div>
+        <!DOCTYPE html>
+        <html lang="en">
+        <body style="margin: 0; padding: 32px 16px; background-color: #0a0b10; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #e5e7eb;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 520px; margin: 0 auto; background-color: #12131a; border: 1px solid #262730; border-radius: 16px; overflow: hidden;">
+            <tr>
+              <td style="height: 4px; background: linear-gradient(90deg, #e5322d, #ff6b6b);"></td>
+            </tr>
+            <tr>
+              <td style="padding: 32px 32px 24px;">
+                <p style="margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #e5322d;">
+                  ADTECH CORP SECURITY
+                </p>
+                <h1 style="margin: 0 0 18px; font-size: 22px; font-weight: 700; color: #ffffff; letter-spacing: -0.3px;">
+                  Verify Your Email Address
+                </h1>
+                <p style="margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #d1d5db;">
+                  Hello <strong style="color: #ffffff;">${safeName}</strong>,
+                </p>
+                <p style="margin: 0 0 24px; font-size: 14px; line-height: 1.6; color: #d1d5db;">
+                  Thank you for registering with <strong>Adtech Corp</strong>. Please enter the following One-Time Password (OTP) to verify your email address and complete your account setup:
+                </p>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td align="center" style="padding: 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
+                      <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px;">
+                        ${otp}
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin: 22px 0 8px; font-size: 13px; line-height: 1.6; color: #9ca3af;">
+                  This verification code will expire in <strong style="color: #ffffff;">5 minutes</strong>. For your security, please do not share this code with anyone.
+                </p>
+                <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #9ca3af;">
+                  If you did not request this verification, you may safely ignore this email.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 18px 32px; background-color: #0e0f15; border-top: 1px solid #22232c; text-align: center;">
+                <p style="margin: 0; font-size: 11px; color: #6b7280;">
+                  &copy; ${year} Adtech Corp. All rights reserved.<br />
+                  This is an automated security message. Please do not reply.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
       `,
     }),
   });
@@ -131,7 +179,7 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
   }
 }
 
-// Step 1 of Registration: Validate real email + Send OTP (DB mein abhi save nahi hoga)
+// Step 1 of Registration: Validate real email and send OTP
 router.post('/send-otp', async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
@@ -139,13 +187,13 @@ router.post('/send-otp', async (req, res) => {
     const password = String(req.body?.password || '');
 
     if (!name || !mail || !password) {
-      return res.status(400).json({ error: 'Name, email, and password are required' });
+      return res.status(400).json({ error: 'Full name, email address, and password are required.' });
     }
     if (name.length < 2) {
-      return res.status(400).json({ error: 'Please enter your full name' });
+      return res.status(400).json({ error: 'Please enter your full name.' });
     }
     if (password.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+      return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
     }
 
     const emailCheck = await isValidRealEmail(mail);
@@ -154,17 +202,17 @@ router.post('/send-otp', async (req, res) => {
     }
 
     if (queries.findUserByEmail.get(mail)) {
-      return res.status(409).json({ error: 'Email is already registered. Please login.' });
+      return res.status(409).json({ error: 'This email address is already registered. Please sign in.' });
     }
 
     // 45-second resend cooldown
     const prev = otpStore.get(mail);
     if (prev && Date.now() - prev.lastSentAt < 45 * 1000) {
       const waitSec = Math.ceil((45 * 1000 - (Date.now() - prev.lastSentAt)) / 1000);
-      return res.status(429).json({ error: `Naya OTP bhejne ke liye ${waitSec}s wait karein.` });
+      return res.status(429).json({ error: `Please wait ${waitSec} seconds before requesting a new code.` });
     }
 
-    // Expired entries cleanup
+    // Clean up expired entries
     const now = Date.now();
     for (const [k, v] of otpStore.entries()) {
       if (now > v.expiresAt) otpStore.delete(k);
@@ -175,21 +223,21 @@ router.post('/send-otp', async (req, res) => {
 
     otpStore.set(mail, {
       otp,
-      expiresAt: now + 5 * 60 * 1000, // 5 min valid
+      expiresAt: now + 5 * 60 * 1000, // Valid for 5 minutes
       lastSentAt: now,
       attempts: 0,
       userData: { name, email: mail, passwordHash },
     });
 
     await sendOtpViaBrevo(mail, name, otp);
-    res.json({ ok: true, message: 'Verification OTP aapke email par bhej diya gaya hai.' });
+    res.json({ ok: true, message: 'A 6-digit verification code has been sent to your email address.' });
   } catch (err) {
     console.error('Send OTP Error:', err);
-    res.status(500).json({ error: 'OTP email bhejne mein error aaya. Dobara try karein.' });
+    res.status(500).json({ error: 'Unable to send the verification email. Please try again later.' });
   }
 });
 
-// Step 2 of Registration: Verify OTP & Create User in SQLite DB
+// Step 2 of Registration: Verify OTP and create user account in SQLite
 router.post('/verify-otp', async (req, res) => {
   try {
     const mail = String(req.body?.email || '').trim().toLowerCase();
@@ -197,24 +245,24 @@ router.post('/verify-otp', async (req, res) => {
 
     const record = otpStore.get(mail);
     if (!record) {
-      return res.status(400).json({ error: 'OTP nahi mila. Pehle Send OTP par click karein.' });
+      return res.status(400).json({ error: 'No active verification code found. Please request a new code.' });
     }
     if (Date.now() > record.expiresAt) {
       otpStore.delete(mail);
-      return res.status(400).json({ error: 'OTP expire ho gaya hai. Resend OTP karein.' });
+      return res.status(400).json({ error: 'Your verification code has expired. Please request a new one.' });
     }
     if (record.attempts >= 5) {
       otpStore.delete(mail);
-      return res.status(429).json({ error: 'Bahut zyada galat attempts. Naya OTP mangwayein.' });
+      return res.status(429).json({ error: 'Too many failed attempts. Please request a new verification code.' });
     }
     if (record.otp !== enteredOtp) {
       record.attempts += 1;
-      return res.status(400).json({ error: 'Galat OTP hai. Apna Gmail inbox/spam check karein.' });
+      return res.status(400).json({ error: 'Incorrect verification code. Please check your inbox or spam folder.' });
     }
 
     if (queries.findUserByEmail.get(mail)) {
       otpStore.delete(mail);
-      return res.status(409).json({ error: 'Email is already registered' });
+      return res.status(409).json({ error: 'This email address is already registered.' });
     }
 
     const info = queries.createUser.run(
@@ -236,31 +284,31 @@ router.post('/verify-otp', async (req, res) => {
   }
 });
 
-// Direct /register bypass block (taaki koi bina OTP ke register na kar sake)
+// Block direct /register bypass without OTP verification
 router.post('/register', (req, res) => {
-  res.status(400).json({ error: 'Email OTP verification zaroori hai. Please register with OTP.' });
+  res.status(400).json({ error: 'Email OTP verification is required to complete registration.' });
 });
 
-// Existing Login Route (unchanged)
+// Standard Login Route
 router.post('/login', async (req, res) => {
   const { email, password } = req.body || {};
   const user = queries.findUserByEmail.get(String(email || '').trim().toLowerCase());
   if (!user || !(await bcrypt.compare(password || '', user.password))) {
-    return res.status(401).json({ error: 'Incorrect email or password' });
+    return res.status(401).json({ error: 'Incorrect email address or password.' });
   }
   const safe = { id: Number(user.id), name: user.name, email: user.email };
   res.json({ token: sign(safe), user: safe });
 });
 
-// Open Authentication: Google OAuth 2.0 (1-Click Sign In / Sign Up)
+// Open Authentication: Google OAuth 2.0
 router.post('/google', async (req, res) => {
   try {
     const { credential } = req.body || {};
     if (!credential) {
-      return res.status(400).json({ error: 'Google token missing hai.' });
+      return res.status(400).json({ error: 'Google authentication token is missing.' });
     }
     if (!process.env.GOOGLE_CLIENT_ID) {
-      return res.status(500).json({ error: 'Server par GOOGLE_CLIENT_ID set nahi hai.' });
+      return res.status(500).json({ error: 'Google OAuth is not configured on the server.' });
     }
 
     const ticket = await googleClient.verifyIdToken({
@@ -270,7 +318,7 @@ router.post('/google', async (req, res) => {
 
     const payload = ticket.getPayload();
     if (!payload?.email || !payload.email_verified) {
-      return res.status(400).json({ error: 'Google account ka email verified nahi hai.' });
+      return res.status(400).json({ error: 'Your Google account email is not verified.' });
     }
 
     const mail = payload.email.toLowerCase();
@@ -287,7 +335,7 @@ router.post('/google', async (req, res) => {
     res.json({ token: sign(safe), user: safe });
   } catch (err) {
     console.error('Google OAuth Error:', err);
-    res.status(401).json({ error: 'Google authentication fail ho gaya.' });
+    res.status(401).json({ error: 'Google authentication failed. Please try again.' });
   }
 });
 

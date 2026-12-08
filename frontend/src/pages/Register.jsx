@@ -64,7 +64,10 @@ export default function Register() {
   }, [cooldown]);
 
   const completeAuth = (data, welcomeMsg) => {
-    const userObj = data.user || { name: name.trim() || 'Member', email: email.trim().toLowerCase() };
+    const userObj = data.user || {
+      name: name.trim() || 'Member',
+      email: email.trim().toLowerCase(),
+    };
     setSession(data.token, userObj);
     showToast(
       'success',
@@ -74,7 +77,7 @@ export default function Register() {
     navigate(nextPath, { replace: true });
   };
 
-  // Step 1: Validate real email & send 6-digit OTP via Brevo
+  // Step 1: Validate email and send 6-digit verification code via Brevo
   const handleSendOtp = async (e) => {
     e?.preventDefault();
     setError('');
@@ -89,10 +92,10 @@ export default function Register() {
       });
       setStep('otp');
       setCooldown(45);
-      setInfo(data.message || 'Verification OTP aapke email par bhej diya gaya hai.');
-      showToast('info', 'OTP Sent!', `Check ${cleanEmail} (Inbox / Spam folder)`);
+      setInfo(data.message || 'A 6-digit verification code has been sent to your email address.');
+      showToast('info', 'Verification Code Sent', `Please check ${cleanEmail} (Inbox or Spam folder).`);
     } catch (err) {
-      const msg = err.response?.data?.error || 'OTP bhejne mein error aaya.';
+      const msg = err.response?.data?.error || 'Unable to send verification code. Please try again.';
       setError(msg);
       showToast('error', 'Registration Blocked', msg);
     } finally {
@@ -100,11 +103,11 @@ export default function Register() {
     }
   };
 
-  // Step 2: Verify 6-digit OTP & create account
+  // Step 2: Verify 6-digit OTP and create account
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     if (otp.trim().length !== 6) {
-      return setError('6-digit OTP daalein.');
+      return setError('Please enter a valid 6-digit verification code.');
     }
     setError('');
     setBusy(true);
@@ -113,9 +116,9 @@ export default function Register() {
         email: email.trim().toLowerCase(),
         otp: otp.trim(),
       });
-      completeAuth(data, `Email verified! Welcome, ${data.user?.name}.`);
+      completeAuth(data, `Email verified successfully. Welcome, ${data.user?.name}!`);
     } catch (err) {
-      const msg = err.response?.data?.error || 'OTP galat ya expire ho gaya hai.';
+      const msg = err.response?.data?.error || 'Invalid or expired verification code. Please try again.';
       setError(msg);
       showToast('error', 'Verification Failed', msg);
     } finally {
@@ -133,7 +136,7 @@ export default function Register() {
       });
       completeAuth(data, `Signed in with Google as ${data.user?.name}.`);
     } catch (err) {
-      const msg = err.response?.data?.error || 'Google sign-in fail ho gaya.';
+      const msg = err.response?.data?.error || 'Google authentication failed. Please try again.';
       setError(msg);
       showToast('error', 'Google Auth Failed', msg);
     } finally {
@@ -172,8 +175,8 @@ export default function Register() {
             </h1>
             <p className="text-xs sm:text-sm text-gray-400 mt-1.5">
               {step === 'form'
-                ? 'Sirf asli verified email se registration allowed hai.'
-                : `6-digit OTP bheja gaya hai: ${email.trim().toLowerCase()}`}
+                ? 'Registration requires a valid, verified email address.'
+                : `A 6-digit verification code has been sent to ${email.trim().toLowerCase()}`}
             </p>
           </div>
 
@@ -218,7 +221,7 @@ export default function Register() {
               </label>
 
               <label className="block text-xs font-semibold text-gray-300">
-                Real Email Address
+                Email Address
                 <div className="relative mt-1.5">
                   <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input
@@ -266,11 +269,11 @@ export default function Register() {
                 {busy ? (
                   <>
                     <Loader2 size={16} className="animate-spin" />
-                    <span>Sending OTP...</span>
+                    <span>Sending verification code...</span>
                   </>
                 ) : (
                   <>
-                    <span>Send Verification OTP</span>
+                    <span>Send Verification Code</span>
                     <ArrowRight size={16} />
                   </>
                 )}
@@ -279,7 +282,7 @@ export default function Register() {
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
               <label className="block text-xs font-semibold text-gray-300">
-                Enter 6-Digit OTP
+                Enter 6-Digit Verification Code
                 <input
                   type="text"
                   inputMode="numeric"
@@ -322,7 +325,7 @@ export default function Register() {
                   onClick={handleSendOtp}
                   className="text-ilred font-semibold hover:underline disabled:text-gray-500 disabled:no-underline"
                 >
-                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend Code'}
                 </button>
               </div>
             </form>
@@ -339,7 +342,7 @@ export default function Register() {
               <div className="flex justify-center">
                 <GoogleLogin
                   onSuccess={handleGoogleSuccess}
-                  onError={() => setError('Google sign-up cancelled ya fail ho gaya.')}
+                  onError={() => setError('Google sign-up was cancelled or failed. Please try again.')}
                   theme="filled_black"
                   shape="pill"
                   size="large"
@@ -371,7 +374,7 @@ export default function Register() {
               Verified access to every document and media studio.
             </h2>
             <p className="text-xs text-gray-400 mt-2 leading-relaxed">
-              Sign up once with a verified Gmail or 1-click Google OAuth to unlock all Adtech Corp PDF, Resume, Image, Video, and Audio tools.
+              Sign up once with a verified email or 1-click Google OAuth to unlock all Adtech Corp PDF, Resume, Image, Video, and Audio tools.
             </p>
 
             <div className="mt-7 space-y-3">
