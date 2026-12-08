@@ -1,32 +1,54 @@
-import { useLayoutEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, useLocation } from 'react-router-dom';
-import Navbar from './components/Navbar';
-import Footer from './components/Footer';
-import Home from './pages/Home';
-import Tool from './pages/Tool';
-import Split from './pages/Split';
-import Editor from './pages/Editor';
-import ImageEditor from './pages/ImageEditor';
-import AudioEditor from './pages/AudioEditor';
-import VideoEditor from './pages/VideoEditor';
-import TextToPdf from './pages/TextToPdf';
-import ResumeBuilder from './pages/ResumeBuilder';
-import Dashboard from './pages/Dashboard';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Terms from './pages/Terms';
-import Privacy from './pages/Privacy';
 import { AuthProvider } from './context/AuthContext';
 import { TaskProvider } from './context/TaskContext';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
 import FloatingTaskWidget from './components/FloatingTaskWidget';
-import AudioTune from './pages/AudioTune';
-import SocialDownloader from './pages/SocialDownloader';
+
+// Home ko direct load rakha hai taaki app kholte hi turant open ho
+import Home from './pages/Home';
+
+// Baaki saare heavy pages tabhi load honge jab user unhe kholega
+const Tool = lazy(() => import('./pages/Tool'));
+const Split = lazy(() => import('./pages/Split'));
+const Editor = lazy(() => import('./pages/Editor'));
+const ImageEditor = lazy(() => import('./pages/ImageEditor'));
+const AudioEditor = lazy(() => import('./pages/AudioEditor'));
+const VideoEditor = lazy(() => import('./pages/VideoEditor'));
+const AudioTune = lazy(() => import('./pages/AudioTune'));
+const TextToPdf = lazy(() => import('./pages/TextToPdf'));
+const ResumeBuilder = lazy(() => import('./pages/ResumeBuilder'));
+const SocialDownloader = lazy(() => import('./pages/SocialDownloader'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Login = lazy(() => import('./pages/Login'));
+const Register = lazy(() => import('./pages/Register'));
+const Terms = lazy(() => import('./pages/Terms'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+
+function PageLoader() {
+  return (
+    <div
+      style={{
+        minHeight: '70vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#0a0a0a',
+        color: '#a1a1aa',
+        fontSize: '14px',
+      }}
+    >
+      Loading...
+    </div>
+  );
+}
 
 function ScrollToTop() {
-  const { pathname, search, hash } = useLocation();
+  const { pathname, hash } = useLocation();
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (hash) {
       const target = document.querySelector(hash);
       if (target) {
@@ -34,10 +56,8 @@ function ScrollToTop() {
         return;
       }
     }
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [pathname, search, hash]);
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
 
   return null;
 }
@@ -48,24 +68,31 @@ export default function App() {
       <TaskProvider>
         <ScrollToTop />
         <Navbar />
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/split" element={<Split />} />
-          <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
-          <Route path="/edit" element={<RequireAuth><Editor /></RequireAuth>} />
-          <Route path="/text-to-pdf" element={<RequireAuth><TextToPdf /></RequireAuth>} />
-          <Route path="/resume-builder" element={<RequireAuth><ResumeBuilder /></RequireAuth>} />
-          <Route path="/image-editor" element={<RequireAuth><ImageEditor /></RequireAuth>} />
-          <Route path="/audio-editor" element={<RequireAuth><AudioEditor /></RequireAuth>} />
-          <Route path="/video-editor" element={<RequireAuth><VideoEditor /></RequireAuth>} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/audio-tune" element={<RequireAuth><AudioTune /></RequireAuth>} />
-<Route path="/social-downloader" element={<RequireAuth><SocialDownloader /></RequireAuth>} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="/:tool" element={<RequireAuth><Tool /></RequireAuth>} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            {/* Public Pages */}
+            <Route path="/" element={<Home />} />
+            <Route path="/split" element={<Split />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
+
+            {/* Protected Tool Pages */}
+            <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+            <Route path="/edit" element={<RequireAuth><Editor /></RequireAuth>} />
+            <Route path="/text-to-pdf" element={<RequireAuth><TextToPdf /></RequireAuth>} />
+            <Route path="/resume-builder" element={<RequireAuth><ResumeBuilder /></RequireAuth>} />
+            <Route path="/image-editor" element={<RequireAuth><ImageEditor /></RequireAuth>} />
+            <Route path="/audio-editor" element={<RequireAuth><AudioEditor /></RequireAuth>} />
+            <Route path="/video-editor" element={<RequireAuth><VideoEditor /></RequireAuth>} />
+            <Route path="/audio-tune" element={<RequireAuth><AudioTune /></RequireAuth>} />
+            <Route path="/social-downloader" element={<RequireAuth><SocialDownloader /></RequireAuth>} />
+
+            {/* Dynamic Catch-All Tool Route (Must Stay Last) */}
+            <Route path="/:tool" element={<RequireAuth><Tool /></RequireAuth>} />
+          </Routes>
+        </Suspense>
         <Footer />
         <FloatingTaskWidget />
       </TaskProvider>

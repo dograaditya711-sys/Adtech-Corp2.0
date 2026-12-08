@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Adtech Corp</string>
+    <string name="title_activity_main">Adtech Corp</string>
+    <string name="package_name">com.adtechcorp.app</string>
+    <string name="custom_url_scheme">com.adtechcorp.app</string>
+</resources>

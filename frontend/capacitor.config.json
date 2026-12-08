@@ -1,0 +1,15 @@
+{
+  "appId": "com.adtechcorp.app",
+  "appName": "Adtech Corp",
+  "webDir": "dist",
+  "backgroundColor": "#0a0a0a",
+  "server": {
+    "url": "https://adtech-corp2-0.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0a0a0a"
+  }
+}
