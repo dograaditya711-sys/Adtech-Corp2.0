@@ -142,25 +142,23 @@ async function sendOtpViaBrevo(toEmail, toName, otp) {
                   Thank you for registering with <strong>Adtech Corp</strong>. Please enter the following One-Time Password (OTP) to verify your email address and complete your account setup:
                 </p>
 
-                <!-- 1-Click Selectable OTP Box -->
+                <!-- OTP Box + Copy Code Button Directly Below OTP -->
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
                   <tr>
-                    <td align="center" style="padding: 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
-                      <span style="display: inline-block; font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: pointer;">${otp}</span>
-                      <p style="margin: 10px 0 0; font-size: 11px; color: #9ca3af;">
-                        Click or tap the code above to select and copy
-                      </p>
-                    </td>
-                  </tr>
-                </table>
+                    <td align="center" style="padding: 24px 20px; background-color: #181a24; border: 1px solid #2e303d; border-radius: 12px;">
+                      <div style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 10px; color: #ffffff; padding-left: 10px; user-select: all; -webkit-user-select: all; -moz-user-select: all; cursor: pointer;">
+                        ${otp}
+                      </div>
 
-                <!-- Direct Action Button (Opens Website with OTP Pre-filled + Copy Option) -->
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top: 18px;">
-                  <tr>
-                    <td align="center">
-                      <a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 12px 26px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; border-radius: 10px; letter-spacing: 0.2px;">
-                        Copy &amp; Verify Code
-                      </a>
+                      <div style="margin-top: 18px;">
+                        <a href="${verifyUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 24px; background-color: #e5322d; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 8px; letter-spacing: 0.3px;">
+                          Copy &amp; Verify Code
+                        </a>
+                      </div>
+
+                      <p style="margin: 12px 0 0; font-size: 11px; color: #9ca3af;">
+                        Tap the code above to select manually, or click the button to auto-fill.
+                      </p>
                     </td>
                   </tr>
                 </table>
