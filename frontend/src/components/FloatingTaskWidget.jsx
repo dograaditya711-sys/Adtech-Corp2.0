@@ -11,6 +11,7 @@ import {
   Download,
   Trash2,
   ExternalLink,
+  Square,
 } from 'lucide-react';
 import { useTasks, triggerDeviceDownload } from '../context/TaskContext';
 import { cacheGet } from '../lib/cache';
@@ -36,7 +37,7 @@ function getInitialPos() {
 
 export default function FloatingTaskWidget() {
   const navigate = useNavigate();
-  const { tasks, hasRunning, removeTask, clearAllCache } = useTasks();
+  const { tasks, hasRunning, cancelTask, removeTask, clearAllCache } = useTasks();
 
   const [minimized, setMinimized] = useState(true);
   const [closeBlocked, setCloseBlocked] = useState(false);
@@ -174,13 +175,12 @@ export default function FloatingTaskWidget() {
   };
 
   const handleDeleteAll = async () => {
-    if (hasRunning) {
-      setCloseBlocked(true);
-      setMinimized(false);
-      return;
-    }
-    if (window.confirm('Clear all cached data and task history?')) {
-      await clearAllCache();
+    const msg = hasRunning
+      ? 'Saare running tasks band karke cache clear karna hai?'
+      : 'Clear all cached data and task history?';
+    if (window.confirm(msg)) {
+      await clearAllCache(true);
+      setCloseBlocked(false);
       setMinimized(true);
     }
   };
@@ -218,7 +218,7 @@ export default function FloatingTaskWidget() {
 
   return (
     <>
-      {/* Glassy Toastr Notifications (Clicking jumps straight to exporting page) */}
+      {/* Glassy Toastr Notifications */}
       {toasts.length > 0 && (
         <div className="fixed top-20 right-4 z-[1050] flex flex-col gap-2 w-72 max-w-[calc(100vw-2rem)] pointer-events-none">
           {toasts.map((toast) => (
@@ -229,7 +229,7 @@ export default function FloatingTaskWidget() {
                 else setMinimized(false);
                 dismissToast(toast.id);
               }}
-              className={`pointer-events-auto cursor-pointer flex items-start gap-2.5 p-3 rounded-2xl bg-neutral-950/85 backdrop-blur-2xl text-white border shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_16px_40px_rgba(0,0,0,0.45)] transition-all ${
+              className={`pointer-events-auto cursor-pointer flex items-start gap-2.5 p-3 rounded-2xl bg-neutral-950/85 backdrop-blur-2xl text-white border shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),0_16px_40px_rgba(0,0,0,0.45)] transition-colors ${
                 toast.type === 'done'
                   ? 'border-emerald-400/50'
                   : toast.type === 'error'
@@ -313,7 +313,7 @@ export default function FloatingTaskWidget() {
           <div
             ref={cardRef}
             style={{ left: `${displayX}px`, top: `${displayY}px` }}
-            className="fixed z-[1000] w-[350px] max-w-[calc(100vw-16px)] rounded-2xl overflow-hidden bg-neutral-950/85 backdrop-blur-2xl text-white border border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.3),0_20px_50px_rgba(0,0,0,0.55)]"
+            className="fixed z-[1000] w-[350px] max-w-[calc(100vw-16px)] rounded-2xl overflow-hidden bg-neutral-950/90 backdrop-blur-2xl text-white border border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.3),0_20px_50px_rgba(0,0,0,0.55)]"
           >
             <div
               onPointerDown={onPointerDown}
@@ -334,7 +334,7 @@ export default function FloatingTaskWidget() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  title="Clear all cached data"
+                  title={hasRunning ? 'Stop all tasks & clear cache' : 'Clear all cached data'}
                   onClick={handleDeleteAll}
                   className="p-1 rounded-lg hover:bg-red-500/30 text-white/75 hover:text-red-300 transition-colors"
                 >
@@ -350,7 +350,7 @@ export default function FloatingTaskWidget() {
                 </button>
                 <button
                   type="button"
-                  title={hasRunning ? 'Do not close while running' : 'Minimize'}
+                  title={hasRunning ? 'Minimize or stop running tasks' : 'Minimize'}
                   onClick={handleCloseOrMinimize}
                   className="p-1 rounded-lg hover:bg-ilred/30 text-white/80 hover:text-white transition-colors"
                 >
@@ -370,8 +370,8 @@ export default function FloatingTaskWidget() {
                 <AlertTriangle size={14} className="shrink-0 text-amber-300" />
                 <span>
                   {closeBlocked
-                    ? 'Task chal raha hai — minimize kar sakte hain, tab band na karein.'
-                    : 'Click any task to jump straight to its export screen.'}
+                    ? 'Task band karne ke liye neeche Stop dabayein, ya minimize karein.'
+                    : 'Kisi bhi task ko rokne ke liye Stop button dabayein.'}
                 </span>
               </div>
             )}
@@ -382,7 +382,7 @@ export default function FloatingTaskWidget() {
                   key={task.id}
                   onClick={() => openTaskLocation(task)}
                   title={`Open ${task.locationLabel || 'Studio'}`}
-                  className="cursor-pointer p-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 hover:border-ilred/60 space-y-1.5 transition-all"
+                  className="cursor-pointer p-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 hover:border-ilred/60 space-y-1.5 transition-colors"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-[10px] font-semibold text-white/90">
@@ -394,7 +394,21 @@ export default function FloatingTaskWidget() {
                       <span className="text-[11px] font-mono text-white/80">
                         {task.status === 'error' ? 'Error' : `${Math.round(task.progress)}%`}
                       </span>
-                      {task.status !== 'running' && (
+
+                      {task.status === 'running' ? (
+                        <button
+                          type="button"
+                          title="Stop & cancel this task"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cancelTask(task.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600/25 hover:bg-red-600 border border-red-500/40 text-[10px] font-bold text-red-300 hover:text-white transition-colors"
+                        >
+                          <Square size={9} className="fill-current" />
+                          Stop
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           title="Remove task"

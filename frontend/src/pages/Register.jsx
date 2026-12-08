@@ -1,104 +1,141 @@
-import Logo from '../components/Logo';
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import {
-  Lock,
-  Loader2,
-  User,
   Mail,
   KeyRound,
+  User,
   Eye,
   EyeOff,
-  ArrowRight,
   ShieldCheck,
   CheckCircle2,
-  Users,
+  Loader2,
+  ArrowLeft,
+  ArrowRight,
+  Lock,
 } from 'lucide-react';
+import Logo from '../components/Logo';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
-const FREE_PERKS = [
+const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+
+const REGISTER_BENEFITS = [
   {
     roman: 'I',
-    title: 'Instant Unlock Across All Studios',
-    desc: 'PDF Suite, Text to PDF Pro, ATS Resume Builder, Image, Video, and Audio Editors.',
+    title: 'Verified Real Accounts Only',
+    desc: 'Every email is verified with a 6-digit OTP so your saved workflows and drafts stay secure.',
   },
   {
     roman: 'II',
-    title: 'Personal Workspace & Signatures',
-    desc: 'Save transparent PNG signatures, custom tool pipelines, and local browser drafts.',
+    title: 'Instant 1-Click Google Sign-Up',
+    desc: 'Skip OTP typing by connecting your verified Google account in a single tap.',
   },
   {
     roman: 'III',
-    title: 'Full Tool Access',
-    desc: 'Export vector PDFs and HD media files from a single account.',
+    title: 'Unlock Every Studio Free',
+    desc: 'Get full access to PDF Tools, ATS Resume Builder, Video Editor, and Audio Mastering.',
   },
 ];
 
-function getPasswordStrength(pw) {
-  if (!pw) return { score: 0, label: '', color: 'bg-white/15', text: 'text-gray-400' };
-  let score = 0;
-  if (pw.length >= 6) score += 1;
-  if (pw.length >= 10) score += 1;
-  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
-  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 1;
-
-  if (score <= 1) return { score: 1, label: 'Weak', color: 'bg-red-500', text: 'text-red-400' };
-  if (score === 2) return { score: 2, label: 'Fair', color: 'bg-amber-400', text: 'text-amber-300' };
-  if (score === 3) return { score: 3, label: 'Good', color: 'bg-sky-400', text: 'text-sky-300' };
-  return { score: 4, label: 'Strong', color: 'bg-emerald-400', text: 'text-emerald-400' };
-}
-
 export default function Register() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
   const { setSession, showToast } = useAuth();
 
-  const nextPath = params.get('next') || '/';
-  const workspaceInvite = params.get('workspace') || '';
+  const nextPath = params.get('next') || location.state?.from?.pathname || '/';
 
+  const [step, setStep] = useState('form'); // 'form' | 'otp'
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
-  const strength = useMemo(() => getPasswordStrength(password), [password]);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
-  const submit = async (e) => {
+  const completeAuth = (data, welcomeMsg) => {
+    const userObj = data.user || { name: name.trim() || 'Member', email: email.trim().toLowerCase() };
+    setSession(data.token, userObj);
+    showToast(
+      'success',
+      'Welcome to Adtech Corp!',
+      welcomeMsg || `Signed in as ${userObj.name}. All studio tools are now unlocked.`
+    );
+    navigate(nextPath, { replace: true });
+  };
+
+  // Step 1: Validate real email & send 6-digit OTP via Brevo
+  const handleSendOtp = async (e) => {
+    e?.preventDefault();
+    setError('');
+    setInfo('');
+    setBusy(true);
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      const { data } = await api.post('/auth/send-otp', {
+        name: name.trim(),
+        email: cleanEmail,
+        password,
+      });
+      setStep('otp');
+      setCooldown(45);
+      setInfo(data.message || 'Verification OTP aapke email par bhej diya gaya hai.');
+      showToast('info', 'OTP Sent!', `Check ${cleanEmail} (Inbox / Spam folder)`);
+    } catch (err) {
+      const msg = err.response?.data?.error || 'OTP bhejne mein error aaya.';
+      setError(msg);
+      showToast('error', 'Registration Blocked', msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Step 2: Verify 6-digit OTP & create account
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
+    if (otp.trim().length !== 6) {
+      return setError('6-digit OTP daalein.');
+    }
     setError('');
     setBusy(true);
     try {
-      const { data } = await api.post('/auth/register', { name, email, password });
-      if (data.token) {
-        const userObj = data.user || { name, email };
-        setSession(data.token, userObj);
-        showToast(
-          'success',
-          'Registration Successful!',
-          `Welcome, ${userObj.name}! Your account is ready and all tools are unlocked.`
-        );
-        navigate(nextPath, { replace: true });
-      } else {
-        showToast(
-          'success',
-          'Registration Successful!',
-          `Welcome, ${name}! Please sign in with your email and password.`
-        );
-        navigate(
-          params.get('next') ? `/login?next=${encodeURIComponent(nextPath)}` : '/login',
-          { replace: true }
-        );
-      }
+      const { data } = await api.post('/auth/verify-otp', {
+        email: email.trim().toLowerCase(),
+        otp: otp.trim(),
+      });
+      completeAuth(data, `Email verified! Welcome, ${data.user?.name}.`);
     } catch (err) {
-      const msg =
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        'Registration failed. Please try again.';
+      const msg = err.response?.data?.error || 'OTP galat ya expire ho gaya hai.';
       setError(msg);
-      showToast('error', 'Sign up Failed', msg);
+      showToast('error', 'Verification Failed', msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Open Authentication: Google OAuth 2.0
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError('');
+    setBusy(true);
+    try {
+      const { data } = await api.post('/auth/google', {
+        credential: credentialResponse.credential,
+      });
+      completeAuth(data, `Signed in with Google as ${data.user?.name}.`);
+    } catch (err) {
+      const msg = err.response?.data?.error || 'Google sign-in fail ho gaya.';
+      setError(msg);
+      showToast('error', 'Google Auth Failed', msg);
     } finally {
       setBusy(false);
     }
@@ -106,7 +143,7 @@ export default function Register() {
 
   return (
     <div className="relative min-h-[calc(100vh-4rem)] bg-[#0a0b10] text-white flex items-center justify-center p-4 sm:p-8 overflow-hidden">
-      {/* Architectural Dot Grid + Smoked Ambient Glows */}
+      {/* Architectural Dot Grid + Desktop Ambient Glows */}
       <div
         className="pointer-events-none fixed inset-0 opacity-40"
         style={{
@@ -114,41 +151,37 @@ export default function Register() {
           backgroundSize: '24px 24px',
         }}
       />
-      <div className="pointer-events-none absolute -top-24 right-1/4 w-[420px] h-[420px] rounded-full bg-ilred/15 blur-[140px]" />
-      <div className="pointer-events-none absolute -bottom-24 left-1/4 w-[420px] h-[420px] rounded-full bg-emerald-500/12 blur-[140px]" />
+      <div className="hidden md:block pointer-events-none absolute -top-24 left-1/4 w-[420px] h-[420px] rounded-full bg-ilred/15 blur-[140px]" />
+      <div className="hidden md:block pointer-events-none absolute -bottom-24 right-1/4 w-[420px] h-[420px] rounded-full bg-emerald-500/12 blur-[140px]" />
 
       {/* Main Split Glass Container */}
-      <div className="relative z-10 w-full max-w-5xl grid lg:grid-cols-12 rounded-3xl overflow-hidden bg-neutral-950/75 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_30px_80px_rgba(0,0,0,0.65)]">
-        {/* Top Crimson Specular Accent Line */}
+      <div className="relative z-10 w-full max-w-5xl grid lg:grid-cols-12 rounded-3xl overflow-hidden bg-neutral-950/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_30px_80px_rgba(0,0,0,0.65)]">
         <div className="pointer-events-none absolute inset-x-10 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-ilred/90 to-transparent" />
 
-        {/* Left: Registration Form */}
+        {/* Left: Registration / OTP Verification Form */}
         <div className="lg:col-span-6 p-7 sm:p-10 flex flex-col justify-center">
           <div className="mb-6">
             <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-ilred mb-2">
-              <span className="font-serif border border-ilred/40 bg-ilred/10 px-2 py-0.5 rounded">II</span>
-              <span>Studio Account</span>
+              <span className="font-serif border border-ilred/40 bg-ilred/10 px-2 py-0.5 rounded">
+                {step === 'form' ? 'I' : 'II'}
+              </span>
+              <span>{step === 'form' ? 'Create Account' : 'Email Verification'}</span>
             </div>
-            <h1 className="text-3xl font-bold text-white tracking-tight">Create your account</h1>
+            <h1 className="text-3xl font-bold text-white tracking-tight">
+              {step === 'form' ? 'Join Adtech Corp' : 'Verify your email'}
+            </h1>
             <p className="text-xs sm:text-sm text-gray-400 mt-1.5">
-              Unlock every PDF, resume, and media tool in seconds.
+              {step === 'form'
+                ? 'Sirf asli verified email se registration allowed hai.'
+                : `6-digit OTP bheja gaya hai: ${email.trim().toLowerCase()}`}
             </p>
           </div>
 
-          {workspaceInvite && (
-            <div className="mb-4 flex items-start gap-2.5 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/35 text-emerald-200 text-xs leading-relaxed">
-              <Users size={15} className="shrink-0 text-emerald-400 mt-0.5" />
-              <span>
-                You were invited to join <strong>{workspaceInvite}</strong>. Create your account to continue.
-              </span>
-            </div>
-          )}
-
-          {params.get('next') && (
+          {params.get('next') && step === 'form' && (
             <div className="mb-4 flex items-start gap-2.5 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-amber-200 text-xs leading-relaxed">
               <Lock size={15} className="shrink-0 text-amber-400 mt-0.5" />
               <span>
-                Create an account to unlock all tools — you will be taken straight to your selected studio.
+                Create a free account to unlock this tool — you will be redirected automatically.
               </span>
             </div>
           )}
@@ -159,40 +192,47 @@ export default function Register() {
             </div>
           )}
 
-          <form onSubmit={submit} className="space-y-4">
-            <label className="block text-xs font-semibold text-gray-300">
-              Full Name
-              <div className="relative mt-1.5">
-                <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  required
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Aditya Dogra"
-                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-all"
-                />
-              </div>
-            </label>
+          {info && (
+            <div className="mb-4 p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs">
+              {info}
+            </div>
+          )}
 
-            <label className="block text-xs font-semibold text-gray-300">
-              Email Address
-              <div className="relative mt-1.5">
-                <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-all"
-                />
-              </div>
-            </label>
+          {step === 'form' ? (
+            <form onSubmit={handleSendOtp} className="space-y-4">
+              <label className="block text-xs font-semibold text-gray-300">
+                Full Name
+                <div className="relative mt-1.5">
+                  <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    autoComplete="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-colors"
+                  />
+                </div>
+              </label>
 
-            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-gray-300">
+                Real Email Address
+                <div className="relative mt-1.5">
+                  <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@gmail.com"
+                    className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-colors"
+                  />
+                </div>
+              </label>
+
               <label className="block text-xs font-semibold text-gray-300">
                 Password
                 <div className="relative mt-1.5">
@@ -205,7 +245,7 @@ export default function Register() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 6 characters"
-                    className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-all"
+                    className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-colors"
                   />
                   <button
                     type="button"
@@ -218,90 +258,129 @@ export default function Register() {
                 </div>
               </label>
 
-              {/* Live Password Strength Indicator */}
-              {password.length > 0 && (
-                <div className="space-y-1 px-0.5">
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[1, 2, 3, 4].map((bar) => (
-                      <div
-                        key={bar}
-                        className={`h-1 rounded-full transition-all ${
-                          bar <= strength.score ? strength.color : 'bg-white/10'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-gray-400">Password strength</span>
-                    <span className={`font-bold ${strength.text}`}>{strength.label}</span>
-                  </div>
-                </div>
-              )}
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full mt-2 bg-ilred hover:bg-red-600 text-white font-bold text-sm py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_24px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
+              >
+                {busy ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Sending OTP...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Send Verification OTP</span>
+                    <ArrowRight size={16} />
+                  </>
+                )}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <label className="block text-xs font-semibold text-gray-300">
+                Enter 6-Digit OTP
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  className="mt-1.5 w-full text-center tracking-[0.5em] text-xl font-mono font-bold py-3 rounded-xl bg-white/[0.06] border border-white/15 focus:border-ilred text-white focus:outline-none focus:bg-white/[0.09] transition-colors"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={busy || otp.length !== 6}
+                className="w-full bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm py-3 rounded-xl disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
+              >
+                {busy && <Loader2 size={16} className="animate-spin" />}
+                <span>{busy ? 'Verifying...' : 'Verify & Create Account'}</span>
+              </button>
+
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('form');
+                    setOtp('');
+                    setError('');
+                    setInfo('');
+                  }}
+                  className="inline-flex items-center gap-1 text-gray-400 hover:text-white transition-colors"
+                >
+                  <ArrowLeft size={13} /> Change email
+                </button>
+
+                <button
+                  type="button"
+                  disabled={cooldown > 0 || busy}
+                  onClick={handleSendOtp}
+                  className="text-ilred font-semibold hover:underline disabled:text-gray-500 disabled:no-underline"
+                >
+                  {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {GOOGLE_ENABLED && (
+            <div className="mt-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-white/10" />
+                <span className="text-[11px] text-gray-400 uppercase tracking-wider">or continue with</span>
+                <div className="flex-1 h-px bg-white/10" />
+              </div>
+
+              <div className="flex justify-center">
+                <GoogleLogin
+                  onSuccess={handleGoogleSuccess}
+                  onError={() => setError('Google sign-up cancelled ya fail ho gaya.')}
+                  theme="filled_black"
+                  shape="pill"
+                  size="large"
+                  text="continue_with"
+                />
+              </div>
             </div>
+          )}
 
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full mt-2 bg-ilred hover:bg-red-600 text-white font-bold text-sm py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_24px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
-            >
-              {busy ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Creating account...</span>
-                </>
-              ) : (
-                <>
-                  <span>Create Account</span>
-                  <ArrowRight size={16} />
-                </>
-              )}
-            </button>
-          </form>
-
-          <p className="mt-4 text-[11px] text-gray-500 text-center">
-            By signing up, you agree to our{' '}
-            <Link to="/terms" className="text-gray-300 hover:text-white underline underline-offset-2">
-              Terms
-            </Link>{' '}
-            and{' '}
-            <Link to="/privacy" className="text-gray-300 hover:text-white underline underline-offset-2">
-              Privacy Policy
-            </Link>
-            .
-          </p>
-
-          <div className="mt-5 pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-400">
+          <div className="mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-400">
             <span>Already have an account?</span>
             <Link
               to={params.get('next') ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'}
               className="text-white font-semibold hover:text-ilred transition-colors"
             >
-              Sign in instead →
+              Sign in →
             </Link>
           </div>
         </div>
 
-        {/* Right: Smoked-Glass Value Panel */}
-        <div className="hidden lg:flex lg:col-span-6 relative flex-col justify-between p-10 bg-gradient-to-br from-emerald-500/[0.08] via-neutral-950/60 to-ilred/[0.12] border-l border-white/10">
+        {/* Right: Smoked-Glass Studio Showcase Panel */}
+        <div className="hidden lg:flex lg:col-span-6 relative flex-col justify-between p-10 bg-gradient-to-br from-white/[0.05] via-neutral-950/60 to-ilred/[0.12] border-l border-white/10">
           <div>
             <div className="flex items-center justify-between mb-8">
               <Logo size="md" />
             </div>
 
             <h2 className="text-2xl font-bold text-white leading-snug">
-              One account unlocks the entire Adtech Corp suite.
+              Verified access to every document and media studio.
             </h2>
             <p className="text-xs text-gray-400 mt-2 leading-relaxed">
-              No trials, no hidden upgrades, and no credit card prompts — built for developers, students, and teams.
+              Sign up once with a verified Gmail or 1-click Google OAuth to unlock all Adtech Corp PDF, Resume, Image, Video, and Audio tools.
             </p>
 
             <div className="mt-7 space-y-3">
-              {FREE_PERKS.map((item) => (
+              {REGISTER_BENEFITS.map((item) => (
                 <div
                   key={item.roman}
                   className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-white/[0.04] border border-white/10"
                 >
-                  <span className="font-serif text-xs text-emerald-400 bg-emerald-500/15 border border-emerald-500/35 px-2 py-1 rounded-lg shrink-0">
+                  <span className="font-serif text-xs text-ilred bg-ilred/15 border border-ilred/35 px-2 py-1 rounded-lg shrink-0">
                     {item.roman}
                   </span>
                   <div>
@@ -315,7 +394,10 @@ export default function Register() {
 
           <div className="mt-8 pt-4 border-t border-white/10 flex items-center justify-between text-[11px] text-gray-400">
             <span className="inline-flex items-center gap-1.5 text-gray-300">
-              <CheckCircle2 size={14} className="text-emerald-400" /> Instant setup
+              <ShieldCheck size={14} className="text-emerald-400" /> OTP &amp; OAuth 2.0 protected
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-gray-300">
+              <CheckCircle2 size={14} className="text-emerald-400" /> 100% Free forever
             </span>
           </div>
         </div>

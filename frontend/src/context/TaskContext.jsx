@@ -45,6 +45,7 @@ function loadSavedTasks() {
 export function TaskProvider({ children }) {
   const [tasks, setTasks] = useState(loadSavedTasks);
   const timersRef = useRef(new Map());
+  const cancellersRef = useRef(new Map());
 
   const hasRunning = tasks.some((t) => t.status === 'running');
 
@@ -73,13 +74,30 @@ export function TaskProvider({ children }) {
     }
   }, []);
 
+  const clearCanceller = useCallback((taskId) => {
+    cancellersRef.current.delete(taskId);
+  }, []);
+
   const updateTask = useCallback((id, patch) => {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
-  const startTask = useCallback(({ title, type = 'video', route, locationLabel, detail = 'Starting...' }) => {
+  const startTask = useCallback(({
+    title,
+    type = 'video',
+    route,
+    locationLabel,
+    detail = 'Starting...',
+    controller = null,
+    onCancel = null,
+  }) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const meta = TYPE_META[type] || { route: '/', locationLabel: 'Adtech Corp' };
+
+    if (controller || onCancel) {
+      cancellersRef.current.set(id, { controller, onCancel });
+    }
+
     setTasks((prev) => [
       {
         id,
@@ -100,19 +118,61 @@ export function TaskProvider({ children }) {
 
   const finishTask = useCallback((id, detail = 'Completed!', outputs = []) => {
     stopJobTimer(id);
+    clearCanceller(id);
     setTasks((prev) =>
       prev.map((t) =>
         t.id === id ? { ...t, progress: 100, status: 'done', detail, outputs } : t
       )
     );
-  }, [stopJobTimer]);
+  }, [stopJobTimer, clearCanceller]);
 
   const failTask = useCallback((id, detail = 'Failed') => {
     stopJobTimer(id);
+    clearCanceller(id);
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: 'error', detail } : t))
     );
+  }, [stopJobTimer, clearCanceller]);
+
+  // Cancel & stop a single running task (aborts upload / stops polling immediately)
+  const cancelTask = useCallback((id) => {
+    stopJobTimer(id);
+    const entry = cancellersRef.current.get(id);
+    cancellersRef.current.delete(id);
+
+    if (entry?.controller) {
+      try { entry.controller.abort(); } catch { /* ignore */ }
+    }
+    if (entry?.onCancel) {
+      try { entry.onCancel(); } catch { /* ignore */ }
+    }
+
+    setTasks((prev) => {
+      const target = prev.find((t) => t.id === id);
+      target?.outputs?.forEach((o) => {
+        if (o.cacheKey) cacheDel(o.cacheKey).catch(() => {});
+      });
+      return prev.filter((t) => t.id !== id);
+    });
   }, [stopJobTimer]);
+
+  // Stop all running tasks at once
+  const cancelAllTasks = useCallback(() => {
+    timersRef.current.forEach((timer) => clearInterval(timer));
+    timersRef.current.clear();
+
+    cancellersRef.current.forEach((entry) => {
+      if (entry?.controller) {
+        try { entry.controller.abort(); } catch { /* ignore */ }
+      }
+      if (entry?.onCancel) {
+        try { entry.onCancel(); } catch { /* ignore */ }
+      }
+    });
+    cancellersRef.current.clear();
+
+    setTasks((prev) => prev.filter((t) => t.status !== 'running'));
+  }, []);
 
   // 1. Existing VideoEditor background poller
   const trackVideoJob = useCallback((taskId, jobId) => {
@@ -122,6 +182,8 @@ export function TaskProvider({ children }) {
     const timer = setInterval(async () => {
       try {
         const { data } = await api.get(`/media/jobs/${jobId}`);
+        if (!timersRef.current.has(taskId)) return; // Task was cancelled mid-request
+
         const pct = data.pct || 0;
         if (data.status === 'done') {
           const rawOuts = data.outputs || [];
@@ -146,6 +208,7 @@ export function TaskProvider({ children }) {
           updateTask(taskId, { progress: pct, detail: `Encoding video... ${pct}%` });
         }
       } catch {
+        if (!timersRef.current.has(taskId)) return;
         failTask(taskId, 'Connection to the server was lost');
       }
     }, 1500);
@@ -153,7 +216,7 @@ export function TaskProvider({ children }) {
     timersRef.current.set(taskId, timer);
   }, [stopJobTimer, updateTask, finishTask, failTask]);
 
-  // 2. Global Downloader poller (SocialDownloader + AudioTune): runs across page changes & auto-saves to Device
+  // 2. Global Downloader poller (SocialDownloader + AudioTune)
   const trackDownloadJob = useCallback((taskId, jobId, opts = {}) => {
     const {
       storageKey = SOCIAL_DL_STATE_KEY,
@@ -173,6 +236,8 @@ export function TaskProvider({ children }) {
     const timer = setInterval(async () => {
       try {
         const { data } = await api.get(`/downloader/jobs/${jobId}`);
+        if (!timersRef.current.has(taskId)) return; // Task was cancelled mid-request
+
         if (data.status === 'done') {
           const dlUrl = data.downloadUrl
             ? BACKEND + data.downloadUrl
@@ -190,7 +255,6 @@ export function TaskProvider({ children }) {
             completedAt: Date.now(),
           };
 
-          // Persist completed item into that page's localStorage cache
           try {
             const prev = JSON.parse(localStorage.getItem(storageKey) || '{}');
             const history = Array.isArray(prev.history) ? prev.history : [];
@@ -205,7 +269,6 @@ export function TaskProvider({ children }) {
             { name: data.fileName, url: dlUrl, previewUrl },
           ]);
 
-          // Automatically save to Laptop / Phone Downloads folder (unless loading into ringtone cutter)
           if (autoSave && !openInRingtone) {
             triggerDeviceDownload(dlUrl, data.fileName);
           }
@@ -224,6 +287,7 @@ export function TaskProvider({ children }) {
           });
         }
       } catch {
+        if (!timersRef.current.has(taskId)) return;
         failTask(taskId, 'Server se connection toot gaya');
       }
     }, 1200);
@@ -253,15 +317,8 @@ export function TaskProvider({ children }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeTask = useCallback((id) => {
-    stopJobTimer(id);
-    setTasks((prev) => {
-      const target = prev.find((t) => t.id === id);
-      target?.outputs?.forEach((o) => {
-        if (o.cacheKey) cacheDel(o.cacheKey).catch(() => {});
-      });
-      return prev.filter((t) => t.id !== id);
-    });
-  }, [stopJobTimer]);
+    cancelTask(id);
+  }, [cancelTask]);
 
   const clearCompleted = useCallback(() => {
     setTasks((prev) => {
@@ -276,8 +333,11 @@ export function TaskProvider({ children }) {
     });
   }, []);
 
-  const clearAllCache = useCallback(async () => {
-    if (hasRunning) return false;
+  const clearAllCache = useCallback(async (force = false) => {
+    if (hasRunning && !force) return false;
+    if (force) {
+      cancelAllTasks();
+    }
     setTasks([]);
     localStorage.removeItem(TASKS_KEY);
     localStorage.removeItem(VIDEO_STATE_KEY);
@@ -286,7 +346,7 @@ export function TaskProvider({ children }) {
     await cacheClearAll().catch(() => {});
     window.dispatchEvent(new Event('adtech-cache-cleared'));
     return true;
-  }, [hasRunning]);
+  }, [hasRunning, cancelAllTasks]);
 
   return (
     <TaskContext.Provider
@@ -297,6 +357,8 @@ export function TaskProvider({ children }) {
         updateTask,
         finishTask,
         failTask,
+        cancelTask,
+        cancelAllTasks,
         trackVideoJob,
         trackDownloadJob,
         removeTask,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Upload, Download, Loader2, X, Scissors, Trash2, Undo2, Play, Pause,
-  Gauge, SlidersHorizontal, Type, Move, Sparkles, ShieldCheck, Film,
+  Gauge, SlidersHorizontal, Type, Move, Sparkles, ShieldCheck, Film, Square,
 } from 'lucide-react';
 import api, { BACKEND } from '../lib/api';
 import { fmtTime, clamp } from '../lib/media';
@@ -56,7 +56,6 @@ const once = (el, ev) =>
   });
 const segKey = (s) => s.toFixed(2);
 
-// Animated canvas frame renderer (used for demo preview thumbnails and the 4s demo clip)
 function drawDemoVideoFrame(ctx, w, h, id, p) {
   ctx.save();
   if (id === 'neon') {
@@ -156,7 +155,6 @@ function DemoVideoThumb({ id }) {
   return <canvas ref={ref} className="w-full h-24 object-cover block" />;
 }
 
-// Offline 3.8s animated WebM demo clip + synth audio track (streams cleanly to backend FFmpeg)
 function makeDemoVideoFile(demo) {
   return new Promise((resolve, reject) => {
     if (typeof MediaRecorder === 'undefined') {
@@ -253,7 +251,7 @@ function DSlider({ label, value, min, max, step = 1, onChange }) {
 }
 
 export default function VideoEditor() {
-  const { tasks, startTask, updateTask, finishTask, failTask, trackVideoJob } = useTasks();
+  const { tasks, startTask, updateTask, finishTask, failTask, cancelTask, trackVideoJob } = useTasks();
   const [params] = useSearchParams();
   const [tab, setTab] = useState('trim');
   const [file, setFile] = useState(null);
@@ -292,6 +290,8 @@ export default function VideoEditor() {
   const dragRef = useRef(null);
   const proxyTimer = useRef(null);
   const restoredRef = useRef(false);
+  const uploadAbortRef = useRef(null);
+  const uploadTaskIdRef = useRef(null);
   const latest = useRef({});
   latest.current = { start, end, dur };
 
@@ -464,7 +464,21 @@ export default function VideoEditor() {
     if (mode === 'playhead') seek(tAt(e.clientX));
   };
 
+  const abortActiveUpload = () => {
+    const oldTaskId = uploadTaskIdRef.current;
+    const oldController = uploadAbortRef.current;
+    uploadTaskIdRef.current = null;
+    uploadAbortRef.current = null;
+
+    if (oldTaskId) {
+      cancelTask(oldTaskId);
+    } else if (oldController) {
+      try { oldController.abort(); } catch { /* ignore */ }
+    }
+  };
+
   const reset = (clearStorage = true) => {
+    abortActiveUpload();
     clearInterval(proxyTimer.current);
     if (clearStorage) localStorage.removeItem(VIDEO_STATE_KEY);
     setFile(null);
@@ -483,6 +497,7 @@ export default function VideoEditor() {
     setProxyReady(false);
     setProxyPct(0);
     setUploading(false);
+    setUpPct(0);
   };
 
   const pollProxy = (id) => {
@@ -522,25 +537,48 @@ export default function VideoEditor() {
     setTab(targetTab);
     setUploading(true);
     setUpPct(0);
+
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
     const upTaskId = startTask({
       title: `Uploading ${f.name}`,
       type: 'video',
       route: '/video-editor',
       locationLabel: 'Video Editor',
       detail: 'Uploading video to server...',
+      controller,
+      onCancel: () => {
+        if (uploadAbortRef.current === controller) {
+          uploadAbortRef.current = null;
+          uploadTaskIdRef.current = null;
+          setUploading(false);
+          setUpPct(0);
+          setFile(null);
+          setNote('');
+        }
+      },
     });
+    uploadTaskIdRef.current = upTaskId;
+
     try {
       const form = new FormData();
       form.append('file', f);
       const { data } = await api.post('/media/upload', form, {
+        signal: controller.signal,
         onUploadProgress: (e) => {
-          if (e.total) {
+          if (e.total && !controller.signal.aborted) {
             const pct = Math.round((e.loaded / e.total) * 100);
             setUpPct(pct);
             updateTask(upTaskId, { progress: pct, detail: `Uploading ${pct}%` });
           }
         },
       });
+
+      if (controller.signal.aborted) return;
+
+      uploadAbortRef.current = null;
+      uploadTaskIdRef.current = null;
       setSrc(data);
       setDur(data.duration);
       setEnd(data.duration);
@@ -550,12 +588,21 @@ export default function VideoEditor() {
       pollProxy(data.id);
       loadPeaks(data.id);
     } catch (e) {
+      if (e.code === 'ERR_CANCELED' || e.name === 'CanceledError' || e.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       const msg = e.response?.data?.error || 'Upload failed. Is the backend running?';
       setError(msg);
       failTask(upTaskId, msg);
       setFile(null);
     } finally {
-      setUploading(false);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        uploadTaskIdRef.current = null;
+        setUploading(false);
+      } else if (!uploadAbortRef.current) {
+        setUploading(false);
+      }
     }
   };
 
@@ -685,9 +732,9 @@ export default function VideoEditor() {
 
   return (
     <div className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] bg-[#0d0e13] text-white overflow-hidden">
-      {/* Ambient Studio Glow */}
-      <div className="pointer-events-none absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-ilred/15 blur-[130px]" />
-      <div className="pointer-events-none absolute -bottom-24 right-1/3 w-96 h-96 rounded-full bg-emerald-500/12 blur-[130px]" />
+      {/* Ambient Studio Glow (hidden on mobile for smooth FPS) */}
+      <div className="hidden md:block pointer-events-none absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-ilred/15 blur-[130px]" />
+      <div className="hidden md:block pointer-events-none absolute -bottom-24 right-1/3 w-96 h-96 rounded-full bg-emerald-500/12 blur-[130px]" />
 
       {/* Left: Video Studio / Empty State */}
       <section className="relative z-10 flex-1 flex flex-col min-w-0">
@@ -702,23 +749,32 @@ export default function VideoEditor() {
               {src && !proxyReady && !uploading && (
                 <span className="text-[11px] text-amber-300 font-mono">Proxy {proxyPct}%</span>
               )}
-              <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer transition-all">
+              <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer transition-colors">
                 <Film size={14} className="text-ilred" />
                 <span className="hidden sm:inline">Change Video</span>
-                <input type="file" accept="video/*" hidden onChange={(e) => pick(e.target.files[0], tab)} />
+                <input
+                  type="file"
+                  accept="video/*"
+                  hidden
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = '';
+                    if (picked) pick(picked, tab);
+                  }}
+                />
               </label>
               <button
                 onClick={runExport}
                 disabled={!src || uploading || jobBusy || !dur}
-                className="flex items-center gap-1.5 bg-ilred hover:bg-red-600 px-3.5 py-1.5 rounded-xl text-xs font-bold border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.4)] disabled:opacity-50 transition-all"
+                className="flex items-center gap-1.5 bg-ilred hover:bg-red-600 px-3.5 py-1.5 rounded-xl text-xs font-bold border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.4)] disabled:opacity-50 transition-colors"
               >
                 {jobBusy ? <Loader2 className="animate-spin" size={14} /> : <Download size={14} />}
                 {jobBusy ? `${jobPct}%` : 'Export'}
               </button>
               <button
                 onClick={() => reset(true)}
-                className="p-1.5 rounded-xl bg-white/5 hover:bg-ilred/30 border border-white/10 text-gray-300 hover:text-white transition-all"
-                title="Close video (cache clear)"
+                className="p-1.5 rounded-xl bg-white/5 hover:bg-ilred/30 border border-white/10 text-gray-300 hover:text-white transition-colors"
+                title="Close video & stop upload"
               >
                 <X size={16} />
               </button>
@@ -728,7 +784,7 @@ export default function VideoEditor() {
               type="button"
               disabled={Boolean(demoLoading)}
               onClick={() => loadDemo(DEMO_VIDEOS[0], 'trim')}
-              className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-ilred/90 hover:bg-ilred text-white border border-white/20 shadow-[0_0_16px_rgba(229,50,45,0.35)] disabled:opacity-60 transition-all"
+              className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-ilred/90 hover:bg-ilred text-white border border-white/20 shadow-[0_0_16px_rgba(229,50,45,0.35)] disabled:opacity-60 transition-colors"
             >
               {demoLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
               {demoLoading ? 'Generating Demo...' : 'Open Demo Clip'}
@@ -750,14 +806,14 @@ export default function VideoEditor() {
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDropFile}
-                className={`relative block overflow-hidden rounded-3xl p-8 sm:p-10 text-center border-2 border-dashed cursor-pointer transition-all shadow-[0_24px_60px_rgba(0,0,0,0.5)] backdrop-blur-2xl ${
+                className={`relative block overflow-hidden rounded-3xl p-8 sm:p-10 text-center border-2 border-dashed cursor-pointer transition-colors shadow-[0_24px_60px_rgba(0,0,0,0.5)] backdrop-blur-2xl ${
                   dragOver
-                    ? 'bg-neutral-950/90 border-ilred scale-[1.01]'
+                    ? 'bg-neutral-950/90 border-ilred'
                     : 'bg-white/[0.05] border-white/20 hover:border-ilred hover:bg-white/[0.08]'
                 }`}
               >
-                <div className="pointer-events-none absolute -top-20 -left-16 w-56 h-56 rounded-full bg-ilred/25 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-20 -right-16 w-56 h-56 rounded-full bg-emerald-500/20 blur-3xl" />
+                <div className="hidden md:block pointer-events-none absolute -top-20 -left-16 w-56 h-56 rounded-full bg-ilred/25 blur-3xl" />
+                <div className="hidden md:block pointer-events-none absolute -bottom-20 -right-16 w-56 h-56 rounded-full bg-emerald-500/20 blur-3xl" />
 
                 <div className="relative z-10 flex flex-col items-center">
                   <div className="w-16 h-16 rounded-2xl bg-ilred/20 border border-ilred/50 flex items-center justify-center mb-4 shadow-[0_0_25px_rgba(229,50,45,0.35)]">
@@ -769,7 +825,7 @@ export default function VideoEditor() {
                   <p className="text-sm text-gray-300 mt-1.5">
                     MP4, MOV, MKV, WEBM · Any file size — streams directly to FFmpeg engine
                   </p>
-                  <div className="mt-5 inline-flex items-center gap-2 bg-ilred hover:bg-red-600 text-white text-sm font-semibold px-6 py-2.5 rounded-xl border border-white/20 shadow-[0_0_20px_rgba(229,50,45,0.45)] transition-all">
+                  <div className="mt-5 inline-flex items-center gap-2 bg-ilred hover:bg-red-600 text-white text-sm font-semibold px-6 py-2.5 rounded-xl border border-white/20 shadow-[0_0_20px_rgba(229,50,45,0.45)] transition-colors">
                     Select Video
                   </div>
                   <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] text-gray-400">
@@ -782,7 +838,16 @@ export default function VideoEditor() {
                     <span>Background Export</span>
                   </div>
                 </div>
-                <input type="file" accept="video/*" hidden onChange={(e) => pick(e.target.files[0])} />
+                <input
+                  type="file"
+                  accept="video/*"
+                  hidden
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = '';
+                    if (picked) pick(picked);
+                  }}
+                />
               </label>
 
               <div>
@@ -802,7 +867,7 @@ export default function VideoEditor() {
                         type="button"
                         disabled={Boolean(demoLoading)}
                         onClick={() => loadDemo(demo, 'trim')}
-                        className="group text-left bg-white/[0.05] backdrop-blur-xl rounded-2xl overflow-hidden border border-white/15 shadow-lg hover:border-ilred hover:-translate-y-1 disabled:opacity-60 transition-all"
+                        className="group text-left bg-white/[0.05] backdrop-blur-xl rounded-2xl overflow-hidden border border-white/15 shadow-lg hover:border-ilred hover:-translate-y-1 disabled:opacity-60 transition-transform"
                       >
                         <div className="relative overflow-hidden">
                           <DemoVideoThumb id={demo.id} />
@@ -834,11 +899,22 @@ export default function VideoEditor() {
           <>
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center bg-black/80 p-4 relative">
               {uploading ? (
-                <div className="w-full max-w-md p-6 rounded-2xl bg-neutral-950/80 backdrop-blur-xl border border-white/15 text-center">
-                  <p className="mb-2.5 text-sm font-semibold">Uploading... {upPct}%</p>
+                <div className="w-full max-w-md p-6 rounded-2xl bg-neutral-950/90 backdrop-blur-xl border border-white/15 text-center space-y-3">
+                  <p className="text-sm font-semibold">Uploading... {upPct}%</p>
                   <div className="h-2 bg-white/10 rounded-full overflow-hidden">
                     <div className="h-2 bg-ilred rounded-full transition-all" style={{ width: `${upPct}%` }} />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (uploadTaskIdRef.current) cancelTask(uploadTaskIdRef.current);
+                      else reset(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 text-xs font-semibold transition-colors"
+                  >
+                    <Square size={11} className="fill-current" />
+                    Cancel Upload
+                  </button>
                 </div>
               ) : url ? (
                 <video
@@ -866,7 +942,7 @@ export default function VideoEditor() {
               <button
                 onClick={toggle}
                 disabled={!url}
-                className="p-2 rounded-full bg-ilred hover:bg-red-600 text-white shadow-[0_0_14px_rgba(229,50,45,0.45)] disabled:opacity-40 transition-all"
+                className="p-2 rounded-full bg-ilred hover:bg-red-600 text-white shadow-[0_0_14px_rgba(229,50,45,0.45)] disabled:opacity-40 transition-colors"
               >
                 {playing ? <Pause size={15} /> : <Play size={15} />}
               </button>
@@ -875,14 +951,14 @@ export default function VideoEditor() {
               </span>
               <button
                 onClick={split}
-                className="flex items-center gap-1.5 bg-amber-400/15 border border-amber-400/70 text-amber-300 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-amber-400/25 transition-all"
+                className="flex items-center gap-1.5 bg-amber-400/15 border border-amber-400/70 text-amber-300 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-amber-400/25 transition-colors"
               >
                 <Scissors size={14} /> Split
               </button>
               <button
                 onClick={toggleSeg}
                 disabled={!seg}
-                className="flex items-center gap-1.5 bg-white/[0.06] border border-white/15 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-white/15 disabled:opacity-35 transition-all"
+                className="flex items-center gap-1.5 bg-white/[0.06] border border-white/15 px-3 py-1.5 rounded-xl text-xs font-semibold hover:bg-white/15 disabled:opacity-35 transition-colors"
               >
                 {seg && removed.includes(seg.key) ? <><Undo2 size={14} /> Restore</> : <><Trash2 size={14} /> Remove segment</>}
               </button>
@@ -965,7 +1041,7 @@ export default function VideoEditor() {
                   type="button"
                   disabled={Boolean(demoLoading)}
                   onClick={() => loadDemo(DEMO_VIDEOS[0], id)}
-                  className="w-full text-left flex items-start gap-3 p-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-ilred/15 hover:border-ilred/50 disabled:opacity-50 transition-all group"
+                  className="w-full text-left flex items-start gap-3 p-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-ilred/15 hover:border-ilred/50 disabled:opacity-50 transition-colors group"
                 >
                   <div className="p-2 rounded-lg bg-white/10 border border-white/15 text-ilred group-hover:bg-ilred group-hover:text-white transition-colors shrink-0">
                     <Icon size={16} />
@@ -983,7 +1059,7 @@ export default function VideoEditor() {
                 type="button"
                 disabled={Boolean(demoLoading)}
                 onClick={() => loadDemo(DEMO_VIDEOS[1], 'adjust')}
-                className="w-full flex items-center justify-center gap-2 bg-ilred/90 hover:bg-ilred text-white text-xs font-bold py-2.5 rounded-xl border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.35)] disabled:opacity-50 transition-all"
+                className="w-full flex items-center justify-center gap-2 bg-ilred/90 hover:bg-ilred text-white text-xs font-bold py-2.5 rounded-xl border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.35)] disabled:opacity-50 transition-colors"
               >
                 {demoLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 {demoLoading ? 'Generating Clip...' : 'Try Demo with Color Grading'}
@@ -1000,7 +1076,7 @@ export default function VideoEditor() {
                 <button
                   key={k}
                   onClick={() => setTab(k)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all ${
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold border transition-colors ${
                     tab === k
                       ? 'bg-ilred/25 border-ilred text-white shadow-[0_0_16px_rgba(229,50,45,0.3)]'
                       : 'border-transparent text-gray-300 hover:bg-white/10 hover:text-white'
@@ -1054,7 +1130,7 @@ export default function VideoEditor() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => setFlipH(!flipH)}
-                      className={`border rounded-xl py-2 text-xs font-semibold transition-all ${
+                      className={`border rounded-xl py-2 text-xs font-semibold transition-colors ${
                         flipH ? 'bg-ilred/25 border-ilred text-white' : 'bg-white/[0.06] border-white/15 text-gray-200 hover:bg-white/15'
                       }`}
                     >
@@ -1062,7 +1138,7 @@ export default function VideoEditor() {
                     </button>
                     <button
                       onClick={() => setFlipV(!flipV)}
-                      className={`border rounded-xl py-2 text-xs font-semibold transition-all ${
+                      className={`border rounded-xl py-2 text-xs font-semibold transition-colors ${
                         flipV ? 'bg-ilred/25 border-ilred text-white' : 'bg-white/[0.06] border-white/15 text-gray-200 hover:bg-white/15'
                       }`}
                     >
@@ -1112,7 +1188,7 @@ export default function VideoEditor() {
                       <button
                         key={s}
                         onClick={() => setSpeed(s)}
-                        className={`border rounded-xl py-2.5 text-xs font-bold transition-all ${
+                        className={`border rounded-xl py-2.5 text-xs font-bold transition-colors ${
                           speed === s
                             ? 'bg-ilred/25 border-ilred text-white shadow-[0_0_14px_rgba(229,50,45,0.3)]'
                             : 'bg-white/[0.06] border-white/15 text-gray-200 hover:bg-white/15'
@@ -1134,8 +1210,18 @@ export default function VideoEditor() {
               {error && <p className="text-xs text-red-400">{error}</p>}
 
               {jobBusy && (
-                <div className="p-3 rounded-xl bg-white/[0.05] border border-white/15">
-                  <p className="text-xs text-gray-200 mb-1.5 font-semibold">Exporting... {jobPct}%</p>
+                <div className="p-3 rounded-xl bg-white/[0.05] border border-white/15 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-gray-200 font-semibold">Exporting... {jobPct}%</p>
+                    <button
+                      type="button"
+                      onClick={() => runningVideoTask && cancelTask(runningVideoTask.id)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 text-[11px] font-semibold transition-colors"
+                    >
+                      <Square size={9} className="fill-current" />
+                      Stop
+                    </button>
+                  </div>
                   <div className="h-2 bg-white/10 rounded-full overflow-hidden">
                     <div className="h-2 bg-ilred rounded-full transition-all" style={{ width: `${jobPct}%` }} />
                   </div>
@@ -1144,7 +1230,7 @@ export default function VideoEditor() {
 
               {outs.map((o) => (
                 <a key={o.url} href={BACKEND + o.url} download={o.name}
-                  className="block text-center bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-bold py-2.5 rounded-xl transition-all">
+                  className="block text-center bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-bold py-2.5 rounded-xl transition-colors">
                   Download {o.name}
                 </a>
               ))}

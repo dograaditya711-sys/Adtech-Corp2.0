@@ -1,6 +1,6 @@
-import Logo from '../components/Logo';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import {
   Lock,
   Loader2,
@@ -11,10 +11,12 @@ import {
   ArrowRight,
   ShieldCheck,
   CheckCircle2,
-  Sparkles,
 } from 'lucide-react';
+import Logo from '../components/Logo';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+
+const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 const STUDIO_HIGHLIGHTS = [
   {
@@ -46,20 +48,31 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const completeLogin = (data, fallbackEmail = '') => {
+    const userObj = data.user || {
+      name: fallbackEmail ? fallbackEmail.split('@')[0] : 'Member',
+      email: fallbackEmail,
+    };
+    setSession(data.token, userObj);
+    showToast(
+      'success',
+      'Login Successful!',
+      `Welcome back, ${userObj.name}. All studio tools are now unlocked.`
+    );
+    navigate(nextPath, { replace: true });
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     setBusy(true);
     try {
-      const { data } = await api.post('/auth/login', { email, password });
-      const userObj = data.user || { name: email.split('@')[0], email };
-      setSession(data.token, userObj);
-      showToast(
-        'success',
-        'Login Successful!',
-        `Welcome back, ${userObj.name}. All studio tools are now unlocked.`
-      );
-      navigate(nextPath, { replace: true });
+      const cleanEmail = email.trim().toLowerCase();
+      const { data } = await api.post('/auth/login', {
+        email: cleanEmail,
+        password,
+      });
+      completeLogin(data, cleanEmail);
     } catch (err) {
       const msg =
         err.response?.data?.error ||
@@ -72,9 +85,29 @@ export default function Login() {
     }
   };
 
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError('');
+    setBusy(true);
+    try {
+      const { data } = await api.post('/auth/google', {
+        credential: credentialResponse.credential,
+      });
+      completeLogin(data);
+    } catch (err) {
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        'Google sign-in fail ho gaya.';
+      setError(msg);
+      showToast('error', 'Google Login Failed', msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="relative min-h-[calc(100vh-4rem)] bg-[#0a0b10] text-white flex items-center justify-center p-4 sm:p-8 overflow-hidden">
-      {/* Architectural Dot Grid + Smoked Ambient Glows */}
+      {/* Architectural Dot Grid + Desktop Ambient Glows */}
       <div
         className="pointer-events-none fixed inset-0 opacity-40"
         style={{
@@ -82,12 +115,11 @@ export default function Login() {
           backgroundSize: '24px 24px',
         }}
       />
-      <div className="pointer-events-none absolute -top-24 left-1/4 w-[420px] h-[420px] rounded-full bg-ilred/15 blur-[140px]" />
-      <div className="pointer-events-none absolute -bottom-24 right-1/4 w-[420px] h-[420px] rounded-full bg-emerald-500/12 blur-[140px]" />
+      <div className="hidden md:block pointer-events-none absolute -top-24 left-1/4 w-[420px] h-[420px] rounded-full bg-ilred/15 blur-[140px]" />
+      <div className="hidden md:block pointer-events-none absolute -bottom-24 right-1/4 w-[420px] h-[420px] rounded-full bg-emerald-500/12 blur-[140px]" />
 
       {/* Main Split Glass Container */}
-      <div className="relative z-10 w-full max-w-5xl grid lg:grid-cols-12 rounded-3xl overflow-hidden bg-neutral-950/75 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_30px_80px_rgba(0,0,0,0.65)]">
-        {/* Top Crimson Specular Accent Line */}
+      <div className="relative z-10 w-full max-w-5xl grid lg:grid-cols-12 rounded-3xl overflow-hidden bg-neutral-950/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_30px_80px_rgba(0,0,0,0.65)]">
         <div className="pointer-events-none absolute inset-x-10 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-ilred/90 to-transparent" />
 
         {/* Left: Login Form */}
@@ -129,8 +161,8 @@ export default function Login() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-all"
+                  placeholder="you@gmail.com"
+                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-colors"
                 />
               </div>
             </label>
@@ -146,7 +178,7 @@ export default function Login() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-all"
+                  className="w-full bg-white/[0.06] border border-white/15 focus:border-ilred rounded-xl pl-10 pr-10 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:bg-white/[0.09] transition-colors"
                 />
                 <button
                   type="button"
@@ -162,7 +194,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={busy}
-              className="w-full mt-2 bg-ilred hover:bg-red-600 text-white font-bold text-sm py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_24px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
+              className="w-full mt-2 bg-ilred hover:bg-red-600 text-white font-bold text-sm py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_24px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
             >
               {busy ? (
                 <>
@@ -177,6 +209,27 @@ export default function Login() {
               )}
             </button>
           </form>
+
+          {GOOGLE_ENABLED && (
+            <div className="mt-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-px bg-white/10" />
+                <span className="text-[11px] text-gray-400 uppercase tracking-wider">or continue with</span>
+                <div className="flex-1 h-px bg-white/10" />
+              </div>
+
+              <div className="flex justify-center">
+                <GoogleLogin
+                  onSuccess={handleGoogleSuccess}
+                  onError={() => setError('Google login cancelled ya fail ho gaya.')}
+                  theme="filled_black"
+                  shape="pill"
+                  size="large"
+                  text="signin_with"
+                />
+              </div>
+            </div>
+          )}
 
           <div className="mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-gray-400">
             <span>New to Adtech Corp?</span>

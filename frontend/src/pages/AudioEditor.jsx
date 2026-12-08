@@ -35,7 +35,8 @@ const AUDIO_TOOLKIT = [
   { id: 'effects', label: 'Reverse & Echo FX', desc: 'Play backwards or layer studio echo repeats', icon: Wand2 },
 ];
 
-// Offline instant synth WAV generator (zero network / CORS issues)
+const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
+
 function makeDemoAudioFile(demo) {
   const sr = 44100;
   const durSec = demo.id === 'ringtone' ? 8 : 10;
@@ -188,7 +189,7 @@ function DarkNum({ label, value, onChange, max }) {
 }
 
 export default function AudioEditor() {
-  const { startTask, updateTask, finishTask, failTask } = useTasks();
+  const { startTask, updateTask, finishTask, failTask, cancelTask } = useTasks();
   const [params] = useSearchParams();
   const [tab, setTab] = useState('trim');
   const [file, setFile] = useState(null);
@@ -225,17 +226,30 @@ export default function AudioEditor() {
   const dragRef = useRef(null);
   const restoredRef = useRef(false);
   const saveTimerRef = useRef(null);
+  const exportAbortRef = useRef(null);
+  const exportTaskIdRef = useRef(null);
+  const outsRef = useRef([]);
   const latest = useRef({});
   latest.current = { start, end, dur };
+  outsRef.current = outs;
 
   useEffect(() => {
     const t = params.get('tab');
     if (t && TABS.some(([k]) => k === t)) setTab(t);
   }, [params]);
 
-  useEffect(() => () => stop(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const revokeOuts = (list) => {
+    list.forEach((o) => {
+      if (o?.url && o.url.startsWith('blob:')) URL.revokeObjectURL(o.url);
+    });
+  };
 
-  // Restore the previous audio and settings from the IndexedDB cache
+  useEffect(() => () => {
+    stop();
+    revokeOuts(outsRef.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Restore previous audio and settings from IndexedDB cache
   useEffect(() => {
     let active = true;
     (async () => {
@@ -275,7 +289,7 @@ export default function AudioEditor() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Save the audio file and edits to the IndexedDB cache
+  // Save audio file and edits to IndexedDB cache
   useEffect(() => {
     if (!restoredRef.current || !file) return;
     clearTimeout(saveTimerRef.current);
@@ -299,15 +313,12 @@ export default function AudioEditor() {
     const X = (t) => (t / dur) * W;
     g.clearRect(0, 0, W, H);
 
-    // Center studio baseline
     g.fillStyle = 'rgba(255,255,255,0.08)';
     g.fillRect(0, H / 2 - 0.5, W, 1);
 
-    // Selection glow
     g.fillStyle = 'rgba(229, 50, 45, 0.22)';
     g.fillRect(X(start), 0, Math.max(0, X(end) - X(start)), H);
 
-    // Removed segments (dimmed)
     const pts = [0, ...cuts.filter((t) => t > 0 && t < dur).sort((a, b) => a - b), dur];
     for (let i = 0; i < pts.length - 1; i++) {
       if (removed.includes(pts[i].toFixed(2))) {
@@ -316,7 +327,6 @@ export default function AudioEditor() {
       }
     }
 
-    // Waveform bars
     const bw = Math.max(1.2, W / peakArr.length);
     peakArr.forEach((p, i) => {
       const t = (i / peakArr.length) * dur;
@@ -326,16 +336,13 @@ export default function AudioEditor() {
       g.fillRect((i / peakArr.length) * W, (H - bh) / 2, bw * 0.72, bh);
     });
 
-    // Selection edges (amber handles)
     g.fillStyle = '#facc15';
     g.fillRect(X(start), 0, 2.5, H);
     g.fillRect(X(end) - 2.5, 0, 2.5, H);
 
-    // Cut lines
     g.fillStyle = '#ffffff';
     cuts.forEach((t) => g.fillRect(X(t) - 1, 0, 2, H));
 
-    // Playhead cursor
     g.fillStyle = '#34d399';
     g.fillRect(X(cursor) - 1, 0, 2, H);
   }, [peakArr, start, end, cuts, removed, cursor, dur]);
@@ -370,11 +377,26 @@ export default function AudioEditor() {
     else { dragRef.current = 'cursor'; setCursor(t); }
   };
 
+  const abortActiveExport = () => {
+    const oldTaskId = exportTaskIdRef.current;
+    const oldController = exportAbortRef.current;
+    exportTaskIdRef.current = null;
+    exportAbortRef.current = null;
+    if (oldTaskId) {
+      cancelTask(oldTaskId);
+    } else if (oldController) {
+      try { oldController.abort(); } catch { /* ignore */ }
+    }
+    setBusy(false);
+  };
+
   const pick = async (f, targetTab = 'trim') => {
     if (!f) return;
     try {
+      abortActiveExport();
       const b = await decodeAudio(f);
       stop();
+      revokeOuts(outsRef.current);
       setFile(f);
       setBuf(b);
       setDur(b.duration);
@@ -410,7 +432,9 @@ export default function AudioEditor() {
   };
 
   const reset = (clearStorage = true) => {
+    abortActiveExport();
     stop();
+    revokeOuts(outsRef.current);
     if (clearStorage) cacheDel(AUDIO_CACHE_KEY).catch(() => {});
     setFile(null);
     setBuf(null);
@@ -515,16 +539,22 @@ export default function AudioEditor() {
     setCuts((c) => c.filter((x) => x !== t));
   };
 
-  // ---------- export ----------
-  const runExport = () => {
+  // ---------- export (with real Stop/Cancel support) ----------
+  const runExport = async () => {
     if (!buf) return;
     const keep = segs.filter((g) => !removed.includes(g.key));
     if (!keep.length) return setError('Keep at least one segment (restore a removed segment)');
     if (keep.some((g) => g.e <= g.s)) return setError('Check that start and end are valid');
 
+    abortActiveExport();
+    revokeOuts(outsRef.current);
     setBusy(true);
     setError('');
     setOuts([]);
+
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+
     const base = file.name.replace(/\.[^.]+$/, '');
     const taskId = startTask({
       title: `Exporting ${base} (WAV)`,
@@ -532,63 +562,111 @@ export default function AudioEditor() {
       route: '/audio-editor',
       locationLabel: 'Audio Editor',
       detail: 'Processing audio...',
+      controller,
+      onCancel: () => {
+        if (exportAbortRef.current === controller) {
+          exportAbortRef.current = null;
+          exportTaskIdRef.current = null;
+          setBusy(false);
+        }
+      },
     });
+    exportTaskIdRef.current = taskId;
 
-    setTimeout(async () => {
-      try {
-        const sr = buf.sampleRate;
-        const nCh = buf.numberOfChannels;
+    try {
+      await yieldFrame();
+      if (controller.signal.aborted) return;
 
-        updateTask(taskId, { progress: 35, detail: 'Applying edits & effects...' });
+      const sr = buf.sampleRate;
+      const nCh = buf.numberOfChannels;
 
-        const processSeg = (g) => {
-          let chans = copySegment(buf, g.s, g.e);
-          chans = changeSpeed(chans, speed);
-          if (echo > 0) chans = addEcho(chans, sr, echo / 100);
-          if (reverse) chans = reverseChans(chans);
-          return chans;
-        };
+      updateTask(taskId, { progress: 25, detail: 'Applying edits & effects...' });
 
-        const finish = (chans) => {
-          let c = applyGainFades(chans, sr, { gain: gain / 100, fadeIn, fadeOut });
-          if (normalize) c = normalizeChans(c);
-          return toBuffer(c, sr);
-        };
+      const processSeg = (g) => {
+        let chans = copySegment(buf, g.s, g.e);
+        chans = changeSpeed(chans, speed);
+        if (echo > 0) chans = addEcho(chans, sr, echo / 100);
+        if (reverse) chans = reverseChans(chans);
+        return chans;
+      };
+
+      const finish = (chans) => {
+        let c = applyGainFades(chans, sr, { gain: gain / 100, fadeIn, fadeOut });
+        if (normalize) c = normalizeChans(c);
+        return toBuffer(c, sr);
+      };
+
+      if (single) {
+        const processed = [];
+        for (let i = 0; i < keep.length; i++) {
+          if (controller.signal.aborted) return;
+          processed.push(processSeg(keep[i]));
+          updateTask(taskId, {
+            progress: Math.round(25 + ((i + 1) / keep.length) * 45),
+            detail: `Processing part ${i + 1}/${keep.length}...`,
+          });
+          await yieldFrame();
+        }
+        if (controller.signal.aborted) return;
 
         updateTask(taskId, { progress: 80, detail: 'Encoding & caching WAV...' });
+        await yieldFrame();
+        if (controller.signal.aborted) return;
 
-        if (single) {
-          const merged = joinChans(keep.map(processSeg), nCh);
-          const out = finish(merged);
-          const blob = encodeWav(out);
-          const name = `${base}-edited.wav`;
-          const cacheKey = `task_out_${taskId}_0`;
-          await cacheSet(cacheKey, blob);
-          setOuts([{ name, url: URL.createObjectURL(blob), len: out.duration.toFixed(2) }]);
-          finishTask(taskId, `${name} ready!`, [{ name, cacheKey }]);
-        } else {
-          const res = [];
-          const widgetOuts = [];
-          for (let i = 0; i < keep.length; i++) {
-            const out = finish(processSeg(keep[i]));
-            const blob = encodeWav(out);
-            const name = `${base}-part${i + 1}.wav`;
-            const cacheKey = `task_out_${taskId}_${i}`;
-            await cacheSet(cacheKey, blob);
-            res.push({ name, url: URL.createObjectURL(blob), len: out.duration.toFixed(2) });
-            widgetOuts.push({ name, cacheKey });
-          }
-          setOuts(res);
-          finishTask(taskId, `${res.length} WAV files ready!`, widgetOuts);
+        const merged = joinChans(processed, nCh);
+        const out = finish(merged);
+        const blob = encodeWav(out);
+        if (controller.signal.aborted) return;
+
+        const name = `${base}-edited.wav`;
+        const cacheKey = `task_out_${taskId}_0`;
+        await cacheSet(cacheKey, blob);
+        if (controller.signal.aborted) {
+          cacheDel(cacheKey).catch(() => {});
+          return;
         }
-      } catch (e) {
-        const msg = 'Export fail: ' + e.message;
-        setError(msg);
-        failTask(taskId, msg);
-      } finally {
+
+        setOuts([{ name, url: URL.createObjectURL(blob), len: out.duration.toFixed(2) }]);
+        finishTask(taskId, `${name} ready!`, [{ name, cacheKey }]);
+      } else {
+        const res = [];
+        const widgetOuts = [];
+        for (let i = 0; i < keep.length; i++) {
+          if (controller.signal.aborted) return;
+          updateTask(taskId, {
+            progress: Math.round(20 + ((i + 1) / keep.length) * 70),
+            detail: `Encoding part ${i + 1}/${keep.length}...`,
+          });
+          await yieldFrame();
+          if (controller.signal.aborted) return;
+
+          const out = finish(processSeg(keep[i]));
+          const blob = encodeWav(out);
+          const name = `${base}-part${i + 1}.wav`;
+          const cacheKey = `task_out_${taskId}_${i}`;
+          await cacheSet(cacheKey, blob);
+          if (controller.signal.aborted) {
+            cacheDel(cacheKey).catch(() => {});
+            return;
+          }
+          res.push({ name, url: URL.createObjectURL(blob), len: out.duration.toFixed(2) });
+          widgetOuts.push({ name, cacheKey });
+        }
+        setOuts(res);
+        finishTask(taskId, `${res.length} WAV files ready!`, widgetOuts);
+      }
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      const msg = 'Export fail: ' + e.message;
+      setError(msg);
+      failTask(taskId, msg);
+    } finally {
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null;
+        exportTaskIdRef.current = null;
         setBusy(false);
       }
-    }, 30);
+    }
   };
 
   const resetEffects = () => {
@@ -604,9 +682,9 @@ export default function AudioEditor() {
 
   return (
     <div className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] bg-[#0d0e13] text-white overflow-hidden">
-      {/* Ambient Studio Glow */}
-      <div className="pointer-events-none absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-ilred/15 blur-[130px]" />
-      <div className="pointer-events-none absolute -bottom-24 right-1/3 w-96 h-96 rounded-full bg-emerald-500/12 blur-[130px]" />
+      {/* Ambient Studio Glow (hidden on mobile for smooth FPS) */}
+      <div className="hidden md:block pointer-events-none absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-ilred/15 blur-[130px]" />
+      <div className="hidden md:block pointer-events-none absolute -bottom-24 right-1/3 w-96 h-96 rounded-full bg-emerald-500/12 blur-[130px]" />
 
       {/* Left: Studio Workspace / Empty State */}
       <section className="relative z-10 flex-1 flex flex-col min-w-0">
@@ -618,14 +696,23 @@ export default function AudioEditor() {
               <span className="hidden sm:inline-block text-xs text-gray-300 bg-white/[0.07] border border-white/10 px-2.5 py-0.5 rounded-lg truncate max-w-xs">
                 {file.name} · {fmtTime(dur)}
               </span>
-              <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer transition-all">
+              <label className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer transition-colors">
                 <Music size={14} className="text-ilred" />
                 <span>Change Audio</span>
-                <input type="file" accept="audio/*" hidden onChange={(e) => pick(e.target.files[0], tab)} />
+                <input
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = '';
+                    if (picked) pick(picked, tab);
+                  }}
+                />
               </label>
               <button
                 onClick={() => reset(true)}
-                className="p-1.5 rounded-xl bg-white/5 hover:bg-ilred/30 border border-white/10 text-gray-300 hover:text-white transition-all"
+                className="p-1.5 rounded-xl bg-white/5 hover:bg-ilred/30 border border-white/10 text-gray-300 hover:text-white transition-colors"
                 title="Close audio (cache clear)"
               >
                 <X size={16} />
@@ -635,7 +722,7 @@ export default function AudioEditor() {
             <button
               type="button"
               onClick={() => loadDemo(DEMO_TRACKS[0], 'trim')}
-              className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-ilred/90 hover:bg-ilred text-white border border-white/20 shadow-[0_0_16px_rgba(229,50,45,0.35)] transition-all"
+              className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-ilred/90 hover:bg-ilred text-white border border-white/20 shadow-[0_0_16px_rgba(229,50,45,0.35)] transition-colors"
             >
               <Sparkles size={13} /> Open Demo Track
             </button>
@@ -651,20 +738,19 @@ export default function AudioEditor() {
           }}
         >
           {!file ? (
-            /* EMPTY STUDIO + 4 INSTANT SYNTH DEMO TRACKS */
             <div className="w-full max-w-3xl space-y-6">
               <label
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDropFile}
-                className={`relative block overflow-hidden rounded-3xl p-8 sm:p-10 text-center border-2 border-dashed cursor-pointer transition-all shadow-[0_24px_60px_rgba(0,0,0,0.5)] backdrop-blur-2xl ${
+                className={`relative block overflow-hidden rounded-3xl p-8 sm:p-10 text-center border-2 border-dashed cursor-pointer transition-colors shadow-[0_24px_60px_rgba(0,0,0,0.5)] backdrop-blur-2xl ${
                   dragOver
-                    ? 'bg-neutral-950/90 border-ilred scale-[1.01]'
+                    ? 'bg-neutral-950/90 border-ilred'
                     : 'bg-white/[0.05] border-white/20 hover:border-ilred hover:bg-white/[0.08]'
                 }`}
               >
-                <div className="pointer-events-none absolute -top-20 -left-16 w-56 h-56 rounded-full bg-ilred/25 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-20 -right-16 w-56 h-56 rounded-full bg-emerald-500/20 blur-3xl" />
+                <div className="hidden md:block pointer-events-none absolute -top-20 -left-16 w-56 h-56 rounded-full bg-ilred/25 blur-3xl" />
+                <div className="hidden md:block pointer-events-none absolute -bottom-20 -right-16 w-56 h-56 rounded-full bg-emerald-500/20 blur-3xl" />
 
                 <div className="relative z-10 flex flex-col items-center">
                   <div className="w-16 h-16 rounded-2xl bg-ilred/20 border border-ilred/50 flex items-center justify-center mb-4 shadow-[0_0_25px_rgba(229,50,45,0.35)]">
@@ -676,7 +762,7 @@ export default function AudioEditor() {
                   <p className="text-sm text-gray-300 mt-1.5">
                     Supports MP3, WAV, OGG, M4A · Instant browser Web Audio processing
                   </p>
-                  <div className="mt-5 inline-flex items-center gap-2 bg-ilred hover:bg-red-600 text-white text-sm font-semibold px-6 py-2.5 rounded-xl border border-white/20 shadow-[0_0_20px_rgba(229,50,45,0.45)] transition-all">
+                  <div className="mt-5 inline-flex items-center gap-2 bg-ilred hover:bg-red-600 text-white text-sm font-semibold px-6 py-2.5 rounded-xl border border-white/20 shadow-[0_0_20px_rgba(229,50,45,0.45)] transition-colors">
                     Select Audio File
                   </div>
                   <div className="mt-4 flex flex-wrap justify-center gap-3 text-[11px] text-gray-400">
@@ -689,7 +775,16 @@ export default function AudioEditor() {
                     <span>Auto-Cached Drafts</span>
                   </div>
                 </div>
-                <input type="file" accept="audio/*" hidden onChange={(e) => pick(e.target.files[0])} />
+                <input
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = '';
+                    if (picked) pick(picked);
+                  }}
+                />
               </label>
 
               <div>
@@ -706,10 +801,9 @@ export default function AudioEditor() {
                       key={demo.id}
                       type="button"
                       onClick={() => loadDemo(demo, 'trim')}
-                      className="group text-left bg-white/[0.05] backdrop-blur-xl rounded-2xl overflow-hidden border border-white/15 shadow-lg hover:border-ilred hover:-translate-y-1 transition-all"
+                      className="group text-left bg-white/[0.05] backdrop-blur-xl rounded-2xl overflow-hidden border border-white/15 shadow-lg hover:border-ilred hover:-translate-y-1 transition-transform"
                     >
                       <div className={`relative h-20 bg-gradient-to-br ${demo.grad} p-3 flex items-end justify-between`}>
-                        {/* Decorative Mini Waveform Bars */}
                         <div className="flex items-end gap-1 h-10 w-full opacity-85">
                           {[35, 70, 50, 95, 65, 85, 45, 75, 90, 55, 40, 60].map((h, i) => (
                             <span
@@ -735,9 +829,7 @@ export default function AudioEditor() {
               {error && <p className="text-xs text-red-400 text-center">{error}</p>}
             </div>
           ) : (
-            /* ACTIVE DARK GLASSY WAVEFORM STUDIO */
             <div className="w-full max-w-4xl space-y-5">
-              {/* Time Readout Strip */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="p-3 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/10">
                   <p className="text-[10px] uppercase tracking-wider text-gray-400">Selection Start</p>
@@ -753,30 +845,28 @@ export default function AudioEditor() {
                 </div>
               </div>
 
-              {/* Waveform Glass Deck */}
               <div className="rounded-2xl bg-neutral-950/75 backdrop-blur-2xl border border-white/15 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
                 <canvas ref={canvasRef} onMouseDown={onWaveDown} className="w-full h-48 cursor-crosshair block rounded-xl bg-black/40" />
               </div>
 
-              {/* Transport Controls */}
               <div className="flex flex-wrap items-center gap-3 p-3.5 rounded-2xl bg-white/[0.05] backdrop-blur-xl border border-white/15">
                 <button
                   onClick={() => (playing ? stop() : play(cursor, end))}
-                  className="flex items-center gap-2 bg-ilred hover:bg-red-600 text-white rounded-xl px-4 py-2 text-xs font-bold shadow-[0_0_16px_rgba(229,50,45,0.4)] transition-all"
+                  className="flex items-center gap-2 bg-ilred hover:bg-red-600 text-white rounded-xl px-4 py-2 text-xs font-bold shadow-[0_0_16px_rgba(229,50,45,0.4)] transition-colors"
                 >
                   {playing ? <Square size={15} /> : <Play size={15} />}
                   {playing ? 'Stop' : 'Play from cursor'}
                 </button>
                 <button
                   onClick={() => play(start, end)}
-                  className="bg-white/10 hover:bg-white/20 border border-white/15 text-white rounded-xl px-4 py-2 text-xs font-semibold transition-all"
+                  className="bg-white/10 hover:bg-white/20 border border-white/15 text-white rounded-xl px-4 py-2 text-xs font-semibold transition-colors"
                 >
                   Play selection ({fmtTime(Math.max(0, end - start))})
                 </button>
                 <button
                   onClick={undo}
                   disabled={!history.length}
-                  className="flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/15 border border-white/15 text-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-35 transition-all"
+                  className="flex items-center gap-1.5 bg-white/[0.06] hover:bg-white/15 border border-white/15 text-gray-200 rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-35 transition-colors"
                 >
                   <Undo2 size={14} /> Undo
                 </button>
@@ -810,7 +900,7 @@ export default function AudioEditor() {
                   key={id}
                   type="button"
                   onClick={() => loadDemo(DEMO_TRACKS[0], id)}
-                  className="w-full text-left flex items-start gap-3 p-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-ilred/15 hover:border-ilred/50 transition-all group"
+                  className="w-full text-left flex items-start gap-3 p-2.5 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-ilred/15 hover:border-ilred/50 transition-colors group"
                 >
                   <div className="p-2 rounded-lg bg-white/10 border border-white/15 text-ilred group-hover:bg-ilred group-hover:text-white transition-colors shrink-0">
                     <Icon size={16} />
@@ -827,7 +917,7 @@ export default function AudioEditor() {
               <button
                 type="button"
                 onClick={() => loadDemo(DEMO_TRACKS[2], 'trim')}
-                className="w-full flex items-center justify-center gap-2 bg-ilred/90 hover:bg-ilred text-white text-xs font-bold py-2.5 rounded-xl border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.35)] transition-all"
+                className="w-full flex items-center justify-center gap-2 bg-ilred/90 hover:bg-ilred text-white text-xs font-bold py-2.5 rounded-xl border border-white/20 shadow-[0_0_18px_rgba(229,50,45,0.35)] transition-colors"
               >
                 <Sparkles size={14} /> Try Ringtone Demo
               </button>
@@ -843,7 +933,7 @@ export default function AudioEditor() {
                 <button
                   key={k}
                   onClick={() => setTab(k)}
-                  className={`py-2 rounded-xl font-semibold border transition-all ${
+                  className={`py-2 rounded-xl font-semibold border transition-colors ${
                     tab === k
                       ? 'bg-ilred text-white border-white/25 shadow-[0_0_14px_rgba(229,50,45,0.4)]'
                       : 'bg-white/[0.06] text-gray-300 border-white/10 hover:bg-white/15 hover:text-white'
@@ -886,11 +976,11 @@ export default function AudioEditor() {
               {tab === 'split' && (
                 <div className="space-y-3">
                   <button onClick={split}
-                    className="w-full flex items-center justify-center gap-2 bg-ilred/20 border border-ilred text-white font-semibold py-2.5 rounded-xl hover:bg-ilred/35 text-xs transition-all">
+                    className="w-full flex items-center justify-center gap-2 bg-ilred/20 border border-ilred text-white font-semibold py-2.5 rounded-xl hover:bg-ilred/35 text-xs transition-colors">
                     <Scissors size={15} /> Add cut at cursor
                   </button>
                   <button onClick={toggleSeg} disabled={!seg}
-                    className="w-full flex items-center justify-center gap-2 bg-white/[0.06] border border-white/15 py-2.5 rounded-xl text-xs font-semibold hover:bg-white/15 disabled:opacity-35 transition-all">
+                    className="w-full flex items-center justify-center gap-2 bg-white/[0.06] border border-white/15 py-2.5 rounded-xl text-xs font-semibold hover:bg-white/15 disabled:opacity-35 transition-colors">
                     {seg && removed.includes(seg.key) ? <><Undo2 size={14} /> Restore segment</> : <><Trash2 size={14} /> Remove segment at cursor</>}
                   </button>
                   <ul className="space-y-1.5 text-xs">
@@ -944,7 +1034,7 @@ export default function AudioEditor() {
                       <button
                         key={s}
                         onClick={() => setSpeed(s)}
-                        className={`border rounded-xl py-2.5 text-xs font-bold transition-all ${
+                        className={`border rounded-xl py-2.5 text-xs font-bold transition-colors ${
                           speed === s
                             ? 'bg-ilred/25 border-ilred text-white shadow-[0_0_14px_rgba(229,50,45,0.3)]'
                             : 'bg-white/[0.06] border-white/15 text-gray-200 hover:bg-white/15'
@@ -979,17 +1069,30 @@ export default function AudioEditor() {
             </div>
 
             <div className="p-4 border-t border-white/15 bg-white/[0.03] space-y-2.5">
-              <button
-                onClick={runExport}
-                disabled={busy}
-                className="w-full bg-ilred hover:bg-red-600 text-white font-bold py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_22px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
-              >
-                {busy ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}
-                {busy ? 'Processing...' : single || keptCount === 1 ? 'Export WAV' : 'Alag files download (WAV)'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={runExport}
+                  disabled={busy}
+                  className="flex-1 bg-ilred hover:bg-red-600 text-white font-bold py-3 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_0_22px_rgba(229,50,45,0.45)] disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
+                >
+                  {busy ? <Loader2 className="animate-spin" size={18} /> : <Download size={18} />}
+                  {busy ? 'Processing...' : single || keptCount === 1 ? 'Export WAV' : 'Alag files download (WAV)'}
+                </button>
+                {busy && (
+                  <button
+                    type="button"
+                    onClick={abortActiveExport}
+                    title="Stop Export"
+                    className="px-3.5 rounded-xl bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white border border-red-500/40 text-xs font-bold flex items-center gap-1 transition-colors"
+                  >
+                    <Square size={12} className="fill-current" />
+                    Stop
+                  </button>
+                )}
+              </div>
               {outs.map((o) => (
                 <a key={o.name} href={o.url} download={o.name}
-                  className="flex justify-between items-center bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-2.5 rounded-xl transition-all">
+                  className="flex justify-between items-center bg-emerald-500/90 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-2.5 rounded-xl transition-colors">
                   <span className="truncate">{o.name}</span><span>{o.len}s</span>
                 </a>
               ))}
