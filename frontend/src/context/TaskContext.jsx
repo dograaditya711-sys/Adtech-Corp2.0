@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import api, { BACKEND } from '../lib/api';
 import { cacheDel, cacheClearAll } from '../lib/cache';
+import { saveFileWithNotification } from '../lib/mobileDownload';
 
 const TaskContext = createContext(null);
 const TASKS_KEY = 'adtech_tasks_v1';
@@ -14,16 +15,10 @@ const TYPE_META = {
   image: { route: '/image-editor', locationLabel: 'Image Editor' },
 };
 
-// Trigger a real browser download into Laptop / Phone Downloads folder
-export function triggerDeviceDownload(url, fileName) {
-  if (!url) return;
-  const a = document.createElement('a');
-  a.href = url;
-  if (fileName) a.download = fileName;
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+// Trigger real download on Laptop + Native File Save & Top Notification on Android APK
+export function triggerDeviceDownload(urlOrBlob, fileName, route = '') {
+  if (!urlOrBlob) return Promise.resolve(false);
+  return saveFileWithNotification(urlOrBlob, fileName || 'adtech-file', route);
 }
 
 function loadSavedTasks() {
@@ -270,7 +265,9 @@ export function TaskProvider({ children }) {
           ]);
 
           if (autoSave && !openInRingtone) {
-            triggerDeviceDownload(dlUrl, data.fileName);
+            const targetRoute =
+              storageKey === AUDIOTUNE_STATE_KEY ? '/audio-tune' : '/social-downloader';
+            triggerDeviceDownload(dlUrl, data.fileName, targetRoute);
           }
 
           window.dispatchEvent(

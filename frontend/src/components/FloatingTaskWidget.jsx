@@ -41,6 +41,7 @@ export default function FloatingTaskWidget() {
 
   const [minimized, setMinimized] = useState(true);
   const [closeBlocked, setCloseBlocked] = useState(false);
+  const [savingKey, setSavingKey] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [pos, setPos] = useState(getInitialPos);
   const [viewport, setViewport] = useState(() => ({
@@ -190,21 +191,25 @@ export default function FloatingTaskWidget() {
     setMinimized(true);
   };
 
-  const downloadOutput = async (e, o) => {
+  const downloadOutput = async (e, o, btnKey, route) => {
     e.stopPropagation();
-    if (o.cacheKey) {
-      const blob = await cacheGet(o.cacheKey);
-      if (!blob) {
-        alert('Cached file not found.');
+    if (savingKey === btnKey) return;
+    setSavingKey(btnKey);
+    try {
+      if (o.cacheKey) {
+        const blob = await cacheGet(o.cacheKey);
+        if (!blob) {
+          alert('Cached file not found.');
+          return;
+        }
+        await triggerDeviceDownload(blob, o.name, route);
         return;
       }
-      const url = URL.createObjectURL(blob);
-      triggerDeviceDownload(url, o.name);
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-      return;
-    }
-    if (o.url) {
-      triggerDeviceDownload(o.url, o.name);
+      if (o.url) {
+        await triggerDeviceDownload(o.url, o.name, route);
+      }
+    } finally {
+      setSavingKey(null);
     }
   };
 
@@ -446,17 +451,28 @@ export default function FloatingTaskWidget() {
 
                   {task.outputs && task.outputs.length > 0 && (
                     <div className="pt-1 flex flex-wrap gap-1.5">
-                      {task.outputs.map((o, idx) => (
-                        <button
-                          key={`${task.id}-${idx}`}
-                          type="button"
-                          onClick={(e) => downloadOutput(e, o)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/90 hover:bg-emerald-500 text-neutral-950 text-[11px] font-bold transition-colors max-w-full"
-                        >
-                          <Download size={12} className="shrink-0" />
-                          <span className="truncate">Download {o.name}</span>
-                        </button>
-                      ))}
+                      {task.outputs.map((o, idx) => {
+                        const btnKey = `${task.id}-${idx}`;
+                        const isSaving = savingKey === btnKey;
+                        return (
+                          <button
+                            key={btnKey}
+                            type="button"
+                            disabled={isSaving}
+                            onClick={(e) => downloadOutput(e, o, btnKey, task.route)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/90 hover:bg-emerald-500 disabled:opacity-60 text-neutral-950 text-[11px] font-bold transition-colors max-w-full"
+                          >
+                            {isSaving ? (
+                              <Loader2 size={12} className="shrink-0 animate-spin" />
+                            ) : (
+                              <Download size={12} className="shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {isSaving ? 'Saving...' : `Download ${o.name}`}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
