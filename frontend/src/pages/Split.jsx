@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Upload, Download, Loader2, X, Plus, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import api, { BACKEND } from '../lib/api';
 import { loadPdf, renderPage } from '../lib/pdf';
-
+import { notifyDownloadStart, notifyDownloadComplete, notifyDownloadFailed } from '../lib/downloadNotify';
 export default function Split() {
   const [file, setFile] = useState(null);
   const [doc, setDoc] = useState(null);
@@ -82,7 +82,8 @@ export default function Split() {
         <label className="w-full max-w-xl mt-16 block bg-white rounded-2xl shadow p-12 text-center border-2 border-dashed border-ilred cursor-pointer hover:bg-red-50">
           <Upload className="mx-auto text-ilred mb-3" size={44} />
           <p className="text-2xl font-bold">Split PDF</p>
-          <p className="text-gray-600 mt-2">Select file</p>
+          <p className="text-gray-600 mt-2">Select file</p>
+
           <input type="file" accept="application/pdf" hidden onChange={(e) => pickFile(e.target.files[0])} />
         </label>
       </main>

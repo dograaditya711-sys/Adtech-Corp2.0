@@ -6,7 +6,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
 import FloatingTaskWidget from './components/FloatingTaskWidget';
-
+import DownloadNotifyBridge from './components/DownloadNotifyBridge';
 // Home ko direct load rakha hai taaki app kholte hi turant open ho
 import Home from './pages/Home';
 
@@ -95,6 +95,7 @@ export default function App() {
         </Suspense>
         <Footer />
         <FloatingTaskWidget />
+        <DownloadNotifyBridge />
       </TaskProvider>
     </AuthProvider>
   );
