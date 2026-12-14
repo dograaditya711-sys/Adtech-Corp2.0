@@ -9,7 +9,7 @@ import FloatingTaskWidget from './components/FloatingTaskWidget';
 import DownloadNotifyBridge from './components/DownloadNotifyBridge';
 // Home ko direct load rakha hai taaki app kholte hi turant open ho
 import Home from './pages/Home';
-
+import AppDownloadDock from './components/AppDownloadDock';
 // Baaki saare heavy pages tabhi load honge jab user unhe kholega
 const Tool = lazy(() => import('./pages/Tool'));
 const Split = lazy(() => import('./pages/Split'));
@@ -96,6 +96,7 @@ export default function App() {
         <Footer />
         <FloatingTaskWidget />
         <DownloadNotifyBridge />
+        <AppDownloadDock />
       </TaskProvider>
     </AuthProvider>
   );
