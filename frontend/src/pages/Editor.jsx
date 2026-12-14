@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   FileText,
+  Pencil,
 } from 'lucide-react';
 import api, { BACKEND } from '../lib/api';
 import { loadPdf, renderPage, getPageText } from '../lib/pdf';
@@ -120,6 +121,8 @@ export default function Editor() {
   const imgFiles = useRef({});
   const nid = useRef(1);
   const imgInput = useRef(null);
+  const textareaRef = useRef(null);
+  const editOpenedAtRef = useRef(0);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
 
@@ -128,8 +131,31 @@ export default function Editor() {
     setResult(null);
     setObjs((p) => [...p, o]);
   };
+  const openTextEditor = (id) => {
+    editOpenedAtRef.current = Date.now();
+    setSel(id);
+    setEditId(id);
+  };
   const selObj = objs.find((o) => o.id === sel) || null;
   const numPages = doc?.numPages || 0;
+
+  // Reliably focus textarea whenever a text box enters edit mode
+  useEffect(() => {
+    if (!editId) return;
+    const focusBox = () => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    };
+    const raf = requestAnimationFrame(focusBox);
+    const timer = setTimeout(focusBox, 30);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [editId]);
 
   // Render pages and extract selectable PDF text
   useEffect(() => {
@@ -301,7 +327,11 @@ export default function Editor() {
       setResult(null);
       setCurPage(1);
       imgFiles.current = {};
-      showToast('success', 'PDF Loaded', `${f.name} (${d.numPages} ${d.numPages === 1 ? 'page' : 'pages'}) ready to edit.`);
+      showToast(
+        'success',
+        'PDF Loaded',
+        `${f.name} (${d.numPages} ${d.numPages === 1 ? 'page' : 'pages'}) ready to edit.`
+      );
     } catch {
       const msg = 'This PDF could not be opened. It may be corrupted or password-protected.';
       setError(msg);
@@ -329,7 +359,7 @@ export default function Editor() {
     pageRefs.current[no]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  // Pointer down on page: create a new object or clear selection
+  // Pointer down on page: create shapes/text or clear selection
   const onPageDown = (e, no) => {
     if (!sizes[no]) return;
     setCurPage(no);
@@ -346,6 +376,8 @@ export default function Editor() {
     const id = newId();
 
     if (tool === 'text') {
+      // Prevent browser from stealing focus from newly mounted textarea
+      e.preventDefault();
       addObj({
         ...style,
         id,
@@ -353,12 +385,11 @@ export default function Editor() {
         page: no,
         x: px,
         y: py,
-        w: Math.max(90, style.fontSize * 7),
+        w: Math.max(110, style.fontSize * 8),
         h: textHeight('', style.fontSize),
         text: '',
       });
-      setSel(id);
-      setEditId(id);
+      openTextEditor(id);
       setTool('select');
       return;
     }
@@ -381,6 +412,7 @@ export default function Editor() {
   // Clicking existing PDF text converts it into an editable object
   const editOrig = (e, it) => {
     e.stopPropagation();
+    e.preventDefault();
     const x = it.left / scale;
     const y = it.top / scale;
     const fs = Math.max(6, Math.round(it.fontSize || 12));
@@ -397,7 +429,7 @@ export default function Editor() {
       page: it.page,
       x,
       y,
-      w: Math.max(it.pdfWidth || 40, 40),
+      w: Math.max(it.pdfWidth || 50, 50),
       h: fs * LH,
       text: it.str,
       origRef: it.id,
@@ -405,10 +437,9 @@ export default function Editor() {
       origX: x,
       origY: y,
       origFontSize: fs,
-      cover: { x: x - 0.8, y: y - 0.5, w: (it.pdfWidth || 40) + 2, h: fs * 1.15 + 1.2 },
+      cover: { x: x - 0.8, y: y - 0.5, w: (it.pdfWidth || 50) + 2, h: fs * 1.15 + 1.2 },
     });
-    setSel(id);
-    setEditId(id);
+    openTextEditor(id);
   };
 
   const startMove = (e, o) => {
@@ -441,14 +472,20 @@ export default function Editor() {
     setObjs((p) =>
       p.map((x) => {
         if (x.id !== id) return x;
-        const longest = Math.max(...val.split('\n').map((l) => l.length), 4);
-        const estW = Math.max(x.w, longest * x.fontSize * 0.62 + 16);
+        const longest = Math.max(...val.split('\n').map((l) => l.length), 5);
+        const estW = Math.max(x.w, longest * x.fontSize * 0.65 + 20);
         return { ...x, text: val, w: estW, h: textHeight(val, x.fontSize) };
       })
     );
   };
 
   const commitText = (o, val) => {
+    // Guard against immediate focus loss right when the box opens from a click/tap
+    if (Date.now() - editOpenedAtRef.current < 180) {
+      requestAnimationFrame(() => textareaRef.current?.focus());
+      return;
+    }
+
     setEditId(null);
     if (!val.trim() && !o.origRef) {
       setObjs((p) => p.filter((x) => x.id !== o.id));
@@ -602,7 +639,7 @@ export default function Editor() {
       height: H,
       opacity: o.opacity ?? 1,
       boxSizing: 'border-box',
-      zIndex: 10,
+      zIndex: 15,
       touchAction: 'none',
     };
 
@@ -622,33 +659,41 @@ export default function Editor() {
         return (
           <textarea
             key={o.id}
+            ref={textareaRef}
             autoFocus
             value={o.text}
             wrap="off"
             placeholder="Type here..."
             onChange={(e) => updateTextLive(o.id, e.target.value)}
             onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
             onBlur={(e) => commitText(o, e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') {
+              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
                 e.preventDefault();
+                editOpenedAtRef.current = 0;
                 e.target.blur();
               }
             }}
             style={{
               ...base,
-              width: Math.max(W, 140),
-              height: Math.max(H, o.fontSize * scale * LH) + 8,
+              width: Math.max(W, 150),
+              height: Math.max(H, o.fontSize * scale * LH) + 10,
               ...textStyle(o, scale),
-              padding: '2px 4px',
+              padding: '2px 5px',
               margin: 0,
               border: '1.5px solid #E5322D',
               borderRadius: '4px',
               outline: 'none',
               resize: 'none',
               overflow: 'hidden',
-              background: o.color === '#ffffff' ? 'rgba(15,23,42,0.85)' : '#ffffff',
-              zIndex: 20,
+              background: o.color === '#ffffff' ? 'rgba(15,23,42,0.9)' : '#ffffff',
+              boxShadow: '0 6px 20px rgba(0,0,0,0.22)',
+              zIndex: 30,
+              userSelect: 'text',
+              WebkitUserSelect: 'text',
+              touchAction: 'auto',
             }}
           />
         );
@@ -659,8 +704,7 @@ export default function Editor() {
           onPointerDown={(e) => startMove(e, o)}
           onDoubleClick={(e) => {
             e.stopPropagation();
-            setSel(o.id);
-            setEditId(o.id);
+            openTextEditor(o.id);
           }}
           style={{
             ...base,
@@ -806,7 +850,7 @@ export default function Editor() {
 
             <input ref={imgInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={onImagePick} />
 
-            {/* Mobile/Tablet Quick Actions (Layers + Save + Download) */}
+            {/* Mobile/Tablet Quick Actions */}
             {doc && (
               <div className="ml-auto flex items-center gap-2 lg:hidden">
                 <button
@@ -898,6 +942,18 @@ export default function Editor() {
                       <Icon size={15} />
                     </button>
                   ))}
+
+                  {selObj?.type === 'text' && editId !== selObj.id && (
+                    <button
+                      type="button"
+                      onMouseDown={keepFocus}
+                      onClick={() => openTextEditor(selObj.id)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/[0.08] border border-white/20 text-xs font-semibold text-white hover:bg-white/[0.15]"
+                    >
+                      <Pencil size={13} />
+                      <span>Edit Text</span>
+                    </button>
+                  )}
                 </>
               )}
 
@@ -1109,7 +1165,11 @@ export default function Editor() {
                           <div
                             key={it.id}
                             title="Click to edit text"
-                            onPointerDown={(e) => editOrig(e, it)}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                            }}
+                            onClick={(e) => editOrig(e, it)}
                             className="absolute cursor-text hover:outline hover:outline-1 hover:outline-ilred hover:bg-ilred/10 transition-colors"
                             style={{
                               left: it.left,
@@ -1232,7 +1292,7 @@ export default function Editor() {
         )}
       </section>
 
-      {/* Right Sidebar: Layers & Export (Desktop + Mobile Drawer) */}
+      {/* Right Sidebar: Layers & Export */}
       <aside
         className={`${
           showMobileLayers ? 'fixed inset-y-0 right-0 z-50 flex w-80 max-w-[90vw]' : 'hidden lg:flex w-72'
@@ -1303,7 +1363,7 @@ export default function Editor() {
                 <li
                   key={o.id}
                   onClick={() => setSel(o.id)}
-                  onDoubleClick={() => o.type === 'text' && setEditId(o.id)}
+                  onDoubleClick={() => o.type === 'text' && openTextEditor(o.id)}
                   className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition-colors ${
                     sel === o.id
                       ? 'border-ilred/60 bg-ilred/15 text-white'
