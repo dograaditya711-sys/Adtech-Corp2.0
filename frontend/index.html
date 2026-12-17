@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
     <!-- Primary SEO Meta Tags -->
     <title>Adtech Corp | Free PDF Tools, Resume Builder, Video & Audio Studio</title>
     <meta
@@ -20,17 +20,17 @@
     />
     <meta name="author" content="Adtech Corp" />
     <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://adtech-corp2-0.onrender.com/" />
+    <link rel="canonical" href="https://adtech-corp2-0.vercel.app/" />
 
-    <!-- Google Search Console Verification Tag (Step 3 mein yahan paste karna hai) -->
-    <!-- <meta name="google-site-verification" content="PASTE_YOUR_CODE_HERE" /> -->
-<link rel="apple-touch-icon" href="/icon-192.png" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="AD" />
+    <!-- PWA / Mobile App Meta -->
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="AD" />
+
     <!-- Open Graph / WhatsApp / LinkedIn Preview -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://adtech-corp2-0.onrender.com/" />
+    <meta property="og:url" content="https://adtech-corp2-0.vercel.app/" />
     <meta property="og:site_name" content="Adtech Corp" />
     <meta
       property="og:title"
@@ -63,7 +63,7 @@
         "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "Adtech Corp",
-        "url": "https://adtech-corp2-0.onrender.com/",
+        "url": "https://adtech-corp2-0.vercel.app/",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Web",
         "description": "Free all-in-one online PDF tools, ATS Resume Builder, Image Studio, Video Editor, Social Downloader, and AudioTune Ringtone Maker.",
@@ -77,14 +77,13 @@
   </head>
   <body>
     <div id="root"></div>
-    
     <script type="module" src="/src/main.jsx"></script>
     <script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    });
-  }
-</script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>

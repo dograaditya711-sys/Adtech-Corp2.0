@@ -13,8 +13,16 @@ const mediaRoutes = require('./routes/media');
 const downloaderRoutes = require('./routes/downloader');
 
 const app = express();
+const FRONTEND_URL = (process.env.FRONTEND_URL || 'https://adtech-corp2-0.vercel.app').replace(/\/+$/, '');
+
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+
+// Prevent Google from indexing backend API or download routes on Render
+app.use(['/api', '/downloads'], (req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
 
 const downloadsDir = path.join(__dirname, 'downloads');
 fs.mkdirSync(downloadsDir, { recursive: true });
@@ -28,24 +36,26 @@ app.use('/api/editor', editorRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/downloader', downloaderRoutes);
 
-// Production mein built React frontend aur .well-known/assetlinks.json serve karein
-const clientDist = path.join(__dirname, '..', 'frontend', 'dist');
-if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist, { dotfiles: 'allow' }));
-  app.get('*', (req, res, next) => {
-    if (
-      req.path.startsWith('/api') ||
-      req.path.startsWith('/downloads') ||
-      req.path.startsWith('/.well-known')
-    ) {
-      return next();
-    }
-    res.sendFile(path.join(clientDist, 'index.html'));
-  });
+// Keep /.well-known/assetlinks.json accessible if present
+const wellKnownDir = path.join(__dirname, '..', 'frontend', 'dist', '.well-known');
+if (fs.existsSync(wellKnownDir)) {
+  app.use('/.well-known', express.static(wellKnownDir, { dotfiles: 'allow' }));
 }
 
+// Permanently redirect all Render web page visits to Vercel
+app.get('*', (req, res) => {
+  if (
+    req.path.startsWith('/api') ||
+    req.path.startsWith('/downloads') ||
+    req.path.startsWith('/.well-known')
+  ) {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  return res.redirect(301, `${FRONTEND_URL}${req.originalUrl}`);
+});
+
 app.use((err, req, res, next) => {
-  res.status(400).json({ error: err.message || 'Server error' });
+  res.status(err.status || 400).json({ error: err.message || 'Server error' });
 });
 
 const PORT = process.env.PORT || 5000;
