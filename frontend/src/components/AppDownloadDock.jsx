@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, X, CheckCircle2, Sparkles } from 'lucide-react';
 
 // 1) Yahan apna GitHub Release APK link ya '/AdtechCorp.apk' daalein
-const ANDROID_APK_URL = '/AdtechCorp.apk';
+const ANDROID_APK_URL = 'https://github.com/dograaditya711-sys/Adtech-Corp2.0/releases/download/v1.0/AdtechCorp.apk.apk'; 
 const ANDROID_APK_NAME = 'AdtechCorp-App.apk';
 
 // 2) Agar Windows .exe hai to link daalein, warna '' chhod dein (1-click Windows PWA install chalega)
@@ -116,10 +116,12 @@ export default function AppDownloadDock() {
             <div className="space-y-2.5">
               {/* Android APK Download Button */}
               <a
-                href={ANDROID_APK_URL}
-                download={ANDROID_APK_NAME}
-                className="group flex items-center gap-3 w-full p-2.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-emerald-500/5 hover:from-emerald-500/35 hover:to-emerald-500/15 border border-emerald-400/35 text-white transition-all"
-              >
+  href={ANDROID_APK_URL}
+  download={ANDROID_APK_NAME}
+  target="_blank"
+  rel="noopener noreferrer"
+  className="group flex items-center gap-3 w-full p-2.5 rounded-xl bg-gradient-to-r from-emerald-500/20 to-emerald-500/5 hover:from-emerald-500/35 hover:to-emerald-500/15 border border-emerald-400/35 text-white transition-all"
+>
                 <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0 group-hover:scale-105 transition-transform">
                   <AndroidIcon className="w-5 h-5" />
                 </div>

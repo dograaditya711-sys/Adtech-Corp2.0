@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react'; // <-- NAYA ADD KIYA (useState)
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { TaskProvider } from './context/TaskContext';
@@ -7,6 +7,7 @@ import Footer from './components/Footer';
 import RequireAuth from './components/RequireAuth';
 import FloatingTaskWidget from './components/FloatingTaskWidget';
 import DownloadNotifyBridge from './components/DownloadNotifyBridge';
+import IntroSplash from './components/IntroSplash'; // <-- NAYA ADD KIYA
 // Home ko direct load rakha hai taaki app kholte hi turant open ho
 import Home from './pages/Home';
 import AppDownloadDock from './components/AppDownloadDock';
@@ -63,41 +64,54 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  // <-- NAYA ADD KIYA: Netflix-style Intro Splash
+  const [showSplash, setShowSplash] = useState(() => {
+    return !sessionStorage.getItem('adtech_splash_seen');
+  });
+
+  const handleSplashDone = () => {
+    sessionStorage.setItem('adtech_splash_seen', '1');
+    setShowSplash(false);
+  };
+
   return (
-    <AuthProvider>
-      <TaskProvider>
-        <ScrollToTop />
-        <Navbar />
-        <Suspense fallback={<PageLoader />}>
-          <Routes>
-            {/* Public Pages */}
-            <Route path="/" element={<Home />} />
-            <Route path="/split" element={<Split />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            <Route path="/terms" element={<Terms />} />
-            <Route path="/privacy" element={<Privacy />} />
+    <>
+      {showSplash && <IntroSplash onFinish={handleSplashDone} />}
+      <AuthProvider>
+        <TaskProvider>
+          <ScrollToTop />
+          <Navbar />
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              {/* Public Pages */}
+              <Route path="/" element={<Home />} />
+              <Route path="/split" element={<Split />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/privacy" element={<Privacy />} />
 
-            {/* Protected Tool Pages */}
-            <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
-            <Route path="/edit" element={<RequireAuth><Editor /></RequireAuth>} />
-            <Route path="/text-to-pdf" element={<RequireAuth><TextToPdf /></RequireAuth>} />
-            <Route path="/resume-builder" element={<RequireAuth><ResumeBuilder /></RequireAuth>} />
-            <Route path="/image-editor" element={<RequireAuth><ImageEditor /></RequireAuth>} />
-            <Route path="/audio-editor" element={<RequireAuth><AudioEditor /></RequireAuth>} />
-            <Route path="/video-editor" element={<RequireAuth><VideoEditor /></RequireAuth>} />
-            <Route path="/audio-tune" element={<RequireAuth><AudioTune /></RequireAuth>} />
-            <Route path="/social-downloader" element={<RequireAuth><SocialDownloader /></RequireAuth>} />
+              {/* Protected Tool Pages */}
+              <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
+              <Route path="/edit" element={<RequireAuth><Editor /></RequireAuth>} />
+              <Route path="/text-to-pdf" element={<RequireAuth><TextToPdf /></RequireAuth>} />
+              <Route path="/resume-builder" element={<RequireAuth><ResumeBuilder /></RequireAuth>} />
+              <Route path="/image-editor" element={<RequireAuth><ImageEditor /></RequireAuth>} />
+              <Route path="/audio-editor" element={<RequireAuth><AudioEditor /></RequireAuth>} />
+              <Route path="/video-editor" element={<RequireAuth><VideoEditor /></RequireAuth>} />
+              <Route path="/audio-tune" element={<RequireAuth><AudioTune /></RequireAuth>} />
+              <Route path="/social-downloader" element={<RequireAuth><SocialDownloader /></RequireAuth>} />
 
-            {/* Dynamic Catch-All Tool Route (Must Stay Last) */}
-            <Route path="/:tool" element={<RequireAuth><Tool /></RequireAuth>} />
-          </Routes>
-        </Suspense>
-        <Footer />
-        <FloatingTaskWidget />
-        <DownloadNotifyBridge />
-        <AppDownloadDock />
-      </TaskProvider>
-    </AuthProvider>
+              {/* Dynamic Catch-All Tool Route (Must Stay Last) */}
+              <Route path="/:tool" element={<RequireAuth><Tool /></RequireAuth>} />
+            </Routes>
+          </Suspense>
+          <Footer />
+          <FloatingTaskWidget />
+          <DownloadNotifyBridge />
+          <AppDownloadDock />
+        </TaskProvider>
+      </AuthProvider>
+    </>
   );
 }

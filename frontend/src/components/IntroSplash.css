@@ -1,0 +1,386 @@
+@import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Rajdhani:wght@600;700&display=swap");
+
+.ad-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background-color: #000000;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Soft glowing aura behind logo */
+.ad-bg-aura {
+  position: absolute;
+  width: clamp(300px, 58vw, 540px);
+  height: clamp(300px, 58vw, 540px);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(229, 9, 20, 0.34) 0%,
+    rgba(160, 0, 15, 0.14) 42%,
+    transparent 70%
+  );
+  filter: blur(48px);
+  opacity: 0;
+  transform: scale(0.5);
+  animation: adAuraRise 9s ease-out forwards;
+  pointer-events: none;
+}
+
+/* IMPORTANT: No z-index / transform / opacity here so screen blend works seamlessly */
+.ad-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 20px;
+}
+
+/* Logo Container — mix-blend-mode: screen makes pure black 100% invisible */
+.ad-logo-wrap {
+  position: relative;
+  width: clamp(210px, 46vw, 310px);
+  height: clamp(210px, 46vw, 310px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  mix-blend-mode: screen;
+  transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ad-splash-overlay.reveal .ad-logo-wrap,
+.ad-splash-overlay.exit .ad-logo-wrap {
+  transform: translateY(-20px) scale(0.86);
+}
+
+/* Base Logo Image: crushes near-black JPEG pixels to pure #000 + soft radial edge */
+.ad-logo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  filter: contrast(1.24) brightness(0.95);
+  -webkit-mask-image: radial-gradient(circle farthest-corner at center, #000 68%, transparent 82%);
+  mask-image: radial-gradient(circle farthest-corner at center, #000 68%, transparent 82%);
+}
+
+/* Split Halves (A on left, D on right) */
+.ad-half {
+  mix-blend-mode: screen;
+  opacity: 1;
+  transition: opacity 0.25s ease;
+}
+
+.ad-half-left {
+  clip-path: inset(0 50% 0 0);
+  animation: adLeftJoin 2.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ad-half-right {
+  clip-path: inset(0 0 0 50%);
+  animation: adRightJoin 2.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Hide split halves once unified logo locks in */
+.ad-splash-overlay.join .ad-half,
+.ad-splash-overlay.spin .ad-half,
+.ad-splash-overlay.reveal .ad-half,
+.ad-splash-overlay.exit .ad-half {
+  opacity: 0;
+}
+
+/* Unified Full AD Logo */
+.ad-logo-full {
+  opacity: 0;
+  transform: perspective(1000px) rotateY(0deg) scale(1);
+  transition: opacity 0.22s ease;
+}
+
+.ad-splash-overlay.join .ad-logo-full,
+.ad-splash-overlay.spin .ad-logo-full,
+.ad-splash-overlay.reveal .ad-logo-full,
+.ad-splash-overlay.exit .ad-logo-full {
+  opacity: 1;
+}
+
+/* Center pulse right when A & D lock together */
+.ad-splash-overlay.join .ad-logo-full {
+  animation: adLockPulse 0.85s ease-out forwards;
+}
+
+/* Smooth slow 360-degree 3D rotation in the center */
+.ad-splash-overlay.spin .ad-logo-full {
+  animation: adCenterSpin 2.85s cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+}
+
+/* Gentle breathing glow while title reveals */
+.ad-splash-overlay.reveal .ad-logo-full {
+  animation: adGentleFloat 3s ease-in-out infinite;
+}
+
+/* Center shockwave flash when A & D join */
+.ad-join-flash {
+  position: absolute;
+  width: 60%;
+  height: 60%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(229, 9, 20, 0.65) 40%,
+    transparent 72%
+  );
+  opacity: 0;
+  transform: scale(0.2);
+  pointer-events: none;
+}
+
+.ad-splash-overlay.join .ad-join-flash {
+  animation: adImpactFlash 0.9s ease-out forwards;
+}
+
+/* Subtle energy ring spinning during spin & reveal */
+.ad-orbit-ring {
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: rgba(255, 42, 54, 0.85);
+  border-bottom-color: rgba(255, 255, 255, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+
+.ad-splash-overlay.spin .ad-orbit-ring,
+.ad-splash-overlay.reveal .ad-orbit-ring {
+  opacity: 0.85;
+  animation: adRingSpin 3.6s linear infinite;
+}
+
+/* Brand Reveal Block */
+.ad-brand-reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: -4px;
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.8s ease, transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ad-splash-overlay.reveal .ad-brand-reveal,
+.ad-splash-overlay.exit .ad-brand-reveal {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.ad-brand-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  font-family: "Orbitron", "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(1.6rem, 6.2vw, 3.25rem);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  line-height: 1.1;
+}
+
+.ad-word-gap {
+  display: inline-block;
+  width: clamp(10px, 2.2vw, 22px);
+}
+
+.ad-char {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(24px) scale(0.8);
+  filter: blur(8px);
+}
+
+.ad-splash-overlay.reveal .ad-char,
+.ad-splash-overlay.exit .ad-char {
+  animation: adCharPop 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation-delay: calc(var(--i) * 90ms);
+}
+
+.ad-word-silver .ad-char {
+  background: linear-gradient(180deg, #ffffff 0%, #e5e7eb 48%, #9ca3af 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.25));
+}
+
+.ad-word-red .ad-char {
+  background: linear-gradient(180deg, #ff5964 0%, #e50914 55%, #a1000a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(229, 9, 20, 0.72));
+}
+
+.ad-laser-line {
+  margin-top: 16px;
+  height: 2px;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #e50914 25%,
+    #ffffff 50%,
+    #e50914 75%,
+    transparent 100%
+  );
+  box-shadow: 0 0 18px rgba(229, 9, 20, 0.9);
+  transition: width 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.7s;
+}
+
+.ad-splash-overlay.reveal .ad-laser-line,
+.ad-splash-overlay.exit .ad-laser-line {
+  width: clamp(200px, 52vw, 350px);
+}
+
+.ad-brand-sub {
+  margin: 14px 0 0 0;
+  font-family: "Rajdhani", "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(0.72rem, 2.5vw, 0.95rem);
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  padding-left: 0.42em;
+  color: rgba(235, 235, 240, 0.78);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.8s ease 1.15s, transform 0.8s ease 1.15s;
+}
+
+.ad-splash-overlay.reveal .ad-brand-sub,
+.ad-splash-overlay.exit .ad-brand-sub {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Subtle Skip Button */
+.ad-skip-btn {
+  position: absolute;
+  bottom: 24px;
+  right: 26px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.45);
+  font-family: "Rajdhani", sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 5px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.ad-skip-btn:hover {
+  color: #ffffff;
+  border-color: rgba(229, 9, 20, 0.7);
+  background: rgba(229, 9, 20, 0.18);
+}
+
+/* Cinematic Zoom-Through Exit */
+.ad-splash-overlay.exit {
+  opacity: 0;
+  transform: scale(1.26);
+  pointer-events: none;
+}
+
+/* Keyframes */
+@keyframes adLeftJoin {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translateX(-140px) rotateY(-55deg) scale(0.72);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translateX(0) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes adRightJoin {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translateX(140px) rotateY(55deg) scale(0.72);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translateX(0) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes adLockPulse {
+  0% { transform: perspective(1000px) scale(1); }
+  40% { transform: perspective(1000px) scale(1.09); }
+  100% { transform: perspective(1000px) scale(1); }
+}
+
+@keyframes adCenterSpin {
+  0% {
+    transform: perspective(1000px) rotateY(0deg) scale(1);
+  }
+  50% {
+    transform: perspective(1000px) rotateY(180deg) scale(1.07);
+  }
+  100% {
+    transform: perspective(1000px) rotateY(360deg) scale(1);
+  }
+}
+
+@keyframes adGentleFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes adImpactFlash {
+  0% { opacity: 0; transform: scale(0.2); }
+  30% { opacity: 0.95; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(2.1); }
+}
+
+@keyframes adCharPop {
+  0% {
+    opacity: 0;
+    transform: translateY(24px) scale(0.8);
+    filter: blur(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes adRingSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes adAuraRise {
+  0% { opacity: 0; transform: scale(0.45); }
+  35% { opacity: 1; transform: scale(1.1); }
+  100% { opacity: 0.78; transform: scale(1.3); }
+}
